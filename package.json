@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "better-sqlite3": "^11.9.1",
+    "inquirer": "^12.6.0",
     "murmurhash3js": "^3.0.1",
-    "sqlite3": "^5.1.7"
+    "sqlite3": "^5.1.7",
+    "string-similarity-js": "^2.1.4"
   }
 }

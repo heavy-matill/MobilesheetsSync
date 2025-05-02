@@ -92,20 +92,22 @@ function updatePath(fDb, fNew) {
 
 async function matchManuallyBySimilarity() {
     let allSimilarities = [];
-    // iterate over all new files
-    for (const fNew of filesNew) {
-        const similarities = rowsFilesLib.filter(fDb => sameExtension(fDb.Path, fNew))
-            .map(fDb => [fDb, stringSimilarity(fNew.split("/").slice(-1)[0], fDb.Path.split("/").slice(-1)[0])])
+    // iterate over all database files
+    for (const fDb of rowsFilesLib) {
+        const similarities = filesNew
+            .filter(fNew => sameExtension(fDb.Path, fNew))
+            .map(fNew => [fNew, stringSimilarity(fNew.split("/").slice(-1)[0], fDb.Path.split("/").slice(-1)[0])])
             .filter(a => a[1] > 0.5)
             .sort((a, b) => b[1] - a[1]);
+
         // skip if filter returns empty array
-        if (similarities.length == 0)
-            continue;
+        if (similarities.length == 0) continue;
+        
         const bestSimilarity = similarities[0][1];
         // only process matches where files are not identical
-        if (bestSimilarity == 1)
-            continue;
-        allSimilarities.push([fNew, similarities]);
+        if (bestSimilarity == 1) continue;
+        
+        allSimilarities.push([fDb, similarities]);
     }
 
     function sortAllSimilarities(allSimilarities) {
@@ -113,48 +115,45 @@ async function matchManuallyBySimilarity() {
             const aFirst = a[1][0][1];
             const bFirst = b[1][0][1];
             return bFirst - aFirst;
-        })
+        });
     }
 
     // remove empty similarities
-    allSimilarities = allSimilarities.filter(similarities => similarities[1].length > 0)
+    allSimilarities = allSimilarities.filter(similarities => similarities[1].length > 0);
     while (allSimilarities.length) {
         // sort all similarities by similarity of first entry 
-        sortAllSimilarities(allSimilarities)
-        console.log(allSimilarities[0][1])
+        sortAllSimilarities(allSimilarities);
+        
         // prompt user for the best match
-        const fNewKey = allSimilarities[0][0]
-        const keySimilarities = allSimilarities[0][1]
-        //let i = 1;
-        //for (const [file, similarity] of Object.entries(bestSimilarity)) {
-        //    console.log(`${i++}:\t ${file} \t (${similarity})`)
-        //const bestSimilarityFile = Object.entries(bestSimilarity)[0][0]
+        const fDbFile = allSimilarities[0][0];
+        const fileSimilarities = allSimilarities[0][1];
+        
         const prompt = {
             type: 'list',
             name: 'matchedFile',
-            message: `${allSimilarities.length}: Select the best match for the new file ${fNewKey}`,
-            choices: [...keySimilarities.map((fileSim) => {
-                return { name: `${fileSim[0].Path} \t (${fileSim[1]})`, value: fileSim[0] }
+            message: `${allSimilarities.length}: Select the best match for database file ${fDbFile.Path}`,
+            choices:  [...fileSimilarities.map((fileSim) => {
+                return { name: `${fileSim[0]} \t (${fileSim[1]})`, value: fileSim[0] }
             }), "Finish", "Skip"],
-        }
+        };
+        
         const answers = await inquirer.prompt([prompt]);
+        const matchedNewFile = answers.matchedFile;
 
-        const matchedDbFile = answers.matchedFile;
-
-        if (matchedDbFile == "Skip") {
-            console.log("Skipping file")
-            allSimilarities = allSimilarities.slice(1)
-        } else if (matchedDbFile == "Finish") {
-            console.log("Finishing")
+        if (matchedNewFile == "Skip") {
+            console.log("Skipping file");
+            allSimilarities = allSimilarities.slice(1);
+        } else if (matchedNewFile == "Finish") {
+            console.log("Finishing");
             allSimilarities = [];
         } else {
-            updatePath(matchedDbFile, fNewKey);
+            updatePath(fDbFile, matchedNewFile);
             // remove matched files from all similarities
             allSimilarities = allSimilarities.slice(1).map(similarities => [similarities[0],
-            similarities[1].filter(entry => entry[0].Path != matchedDbFile.Path)]
-            );
+                similarities[1].filter(entry => entry[0] !== matchedNewFile)
+            ]);
             // remove empty similarities
-            allSimilarities = allSimilarities.filter(similarities => similarities[1].length > 0)
+            allSimilarities = allSimilarities.filter(similarities => similarities[1].length > 0);
         }
     }
 }
