@@ -7,7 +7,7 @@ access Firebase, Dropbox, or any backend itself.
 ## Run the frontend example
 
 ```powershell
-npm install --ignore-scripts
+npm install
 npm run example
 ```
 
@@ -15,10 +15,6 @@ Open the address printed by Vite, drop or select PDFs, edit their metadata,
 and choose **Create backup**. Generation and download happen locally in your
 browser. `npm run build:example` produces a static site in `example/dist`.
 Vite's development server only serves the files; it does not process PDFs.
-
-`--ignore-scripts` avoids building the old command-line scripts' native
-development dependencies, which the example does not need. Those legacy
-scripts require their native dependencies to be built before use.
 
 ## Use in a website
 
@@ -74,18 +70,15 @@ selections can exceed device memory.
 
 ## Node.js API
 
-The original synchronous Node API is still available from the package root:
+The synchronous Node backup API is available from the package root:
 
 ```js
-import { createMobileSheetsBackup, openMobileSheetsDatabase } from "mobilesheets-db-update";
+import { createMobileSheetsBackup } from "mobilesheets-db-update";
 ```
 
-`openMobileSheetsDatabase(path)` opens a local database read-only by default;
-pass `{ readOnly: false }` to explicitly enable `updateFileMetadata`. Close
-the connection with `database.close()`. This API requires Node.js 22.13 or
-newer and is not available in the browser. The Node backup API retains its
-original single-page default; use the browser entry to automatically detect
-PDF page counts.
+This API requires Node.js 22.13 or newer and is not available in the browser.
+It retains its original single-page default; use the browser entry to
+automatically detect PDF page counts.
 
 ## Compatibility
 
