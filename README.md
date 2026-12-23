@@ -61,9 +61,8 @@ writes.
 This is a Node.js package, not a browser script. Import it from server-side
 code only; do not bundle it into a client-side Nuxt page. Browsers cannot open
 an arbitrary Dropbox-synced path or access Node's built-in SQLite module. A
-static Firebase Hosting deployment also has no Node process that can access
-the Windows Dropbox folder. A future frontend integration therefore needs a
-server/local companion or a browser-specific file-picker implementation.
+website must call this package from its Node.js server; static hosting without
+a Node.js server needs a separate backend or a browser-specific implementation.
 
 The package does not search Dropbox, access files, or change any database
 until an API method is explicitly called.
@@ -111,7 +110,6 @@ file picker.
 
 The container framing and schema are based on the supplied MobileSheets
 3.9.54 backup. The generated database contains new songs/files and optional
-artist links, but does not recreate annotations, setlists, audio, or other
-library-specific tables. Restore compatibility has not been verified inside
-the MobileSheets app; test with a disposable library before relying on a
-generated backup.
+artist links, but leaves annotations, setlists, audio, and other per-library
+data empty. Restore compatibility has not been verified inside the MobileSheets
+app; test with a disposable library before relying on a generated backup.
