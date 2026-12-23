@@ -14,7 +14,7 @@ databases read-only by default.
 From the website project directory:
 
 ```powershell
-npm install github:heavy-matill/MobilesheetsSync#v1.0.0
+npm install https://github.com/heavy-matill/MobilesheetsSync/archive/refs/tags/v1.0.0.tar.gz
 ```
 
 In the website's **server-side** code:
