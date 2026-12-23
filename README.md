@@ -9,12 +9,12 @@ databases read-only by default.
 - Node.js 22.13 or newer (`node:sqlite` is used)
 - A locally accessible MobileSheets `mobilesheets.db` file
 
-## Install from a local checkout
+## Install from GitHub
 
 From the website project directory:
 
 ```powershell
-npm install ..\..\MobilesheetsSync
+npm install github:heavy-matill/MobilesheetsSync#v1.0.0
 ```
 
 In the website's **server-side** code:

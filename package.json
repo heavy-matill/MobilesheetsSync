@@ -4,6 +4,10 @@
   "description": "Reusable Node.js API for reading and updating MobileSheets databases",
   "license": "ISC",
   "author": "",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/heavy-matill/MobilesheetsSync.git"
+  },
   "type": "module",
   "main": "./index.mjs",
   "types": "./index.d.ts",
@@ -24,7 +28,8 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "prepublishOnly": "npm test"
   },
   "devDependencies": {
     "better-sqlite3": "^11.9.1",
