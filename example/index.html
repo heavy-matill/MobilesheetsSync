@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#172e39">
+    <title>MobileSheets backup builder</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">MOBILESHEETS · EXAMPLE</p>
+        <h1>Make a backup,<br><em>right here.</em></h1>
+        <p class="intro">Bring your PDFs together, add the details, and create a MobileSheets backup without uploading your files.</p>
+        <div class="privacy"><span aria-hidden="true">●</span> Everything stays in your browser</div>
+      </header>
+
+      <section class="panel" aria-labelledby="setup-heading">
+        <div class="section-title"><span>01</span><div><h2 id="setup-heading">Your library</h2><p>Give this collection a name.</p></div></div>
+        <label for="library-name">Library name</label>
+        <input id="library-name" value="My library" maxlength="255" required>
+      </section>
+
+      <section class="panel" aria-labelledby="files-heading">
+        <div class="section-title"><span>02</span><div><h2 id="files-heading">Add your scores</h2><p>Choose PDFs from your device.</p></div></div>
+        <div id="drop-zone" class="drop-zone">
+          <div class="drop-icon" aria-hidden="true">↓</div>
+          <strong>Drop PDF files here</strong>
+          <span>or select them from your device</span>
+          <label for="file-input" class="browse">Browse files</label>
+          <input id="file-input" type="file" accept=".pdf,application/pdf" multiple>
+        </div>
+        <div class="table-heading"><div><h3>Score details</h3><p>Edit metadata before creating your backup.</p></div><span id="file-count" class="count">0 files</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>FILE</th><th>TITLE</th><th>ARTIST</th><th>KEYWORDS</th><th><span class="sr-only">Remove</span></th></tr></thead>
+            <tbody id="file-rows"></tbody>
+          </table>
+          <p id="empty-state" class="empty">Your selected PDFs will appear here.</p>
+        </div>
+      </section>
+
+      <div class="actions">
+        <div><strong>Ready when you are.</strong><p>Creates an .msb file on your device.</p></div>
+        <button id="create" type="button" disabled>Create backup <span aria-hidden="true">↗</span></button>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <p class="footnote">Based on the MobileSheets 3.9.54 backup format. Restore compatibility has not been verified in the app; test with a disposable library first.</p>
+    </main>
+    <script type="module" src="./main.mjs"></script>
+  </body>
+</html>

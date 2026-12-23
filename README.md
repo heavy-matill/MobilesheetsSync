@@ -1,115 +1,100 @@
-# MobileSheets database module
+# MobileSheets backup tools
 
-This package provides a Node.js API for reading MobileSheets SQLite databases
-and updating file metadata. It has no import-time side effects and opens
-databases read-only by default.
+Create a MobileSheets-style `.msb` backup in a browser or Node.js. The browser
+version takes PDF bytes and metadata supplied by your website; it does not
+access Firebase, Dropbox, or any backend itself.
 
-## Requirements
-
-- Node.js 22.13 or newer (`node:sqlite` is used)
-- A locally accessible MobileSheets `mobilesheets.db` file
-
-## Install from GitHub
-
-From the website project directory:
+## Run the frontend example
 
 ```powershell
-npm install https://github.com/heavy-matill/MobilesheetsSync/archive/refs/tags/v1.0.0.tar.gz
+npm install --ignore-scripts
+npm run example
 ```
 
-In the website's **server-side** code:
+Open the address printed by Vite, drop or select PDFs, edit their metadata,
+and choose **Create backup**. Generation and download happen locally in your
+browser. `npm run build:example` produces a static site in `example/dist`.
+Vite's development server only serves the files; it does not process PDFs.
 
-```js
-import { openMobileSheetsDatabase } from "mobilesheets-db-update";
+`--ignore-scripts` avoids building the old command-line scripts' native
+development dependencies, which the example does not need. Those legacy
+scripts require their native dependencies to be built before use.
 
-const database = openMobileSheetsDatabase(databasePath);
-try {
-    const files = database.listFiles();
-    const collections = database.listCollections();
-    const songs = database.getCollectionSongs("Atmungsaktiv");
-} finally {
-    database.close();
-}
+## Use in a website
+
+Install the package into your website. For the local checkout:
+
+```powershell
+npm install ..\..\MobilesheetsSync
 ```
 
-The API also provides `getCollectionFiles(collectionName)`. Collection names
-are passed as SQL parameters rather than interpolated into a query.
-
-To update a file, explicitly open the database as writable and supply the
-metadata calculated by the calling application:
+Import the explicit browser entry from client-side code. For example, after
+the website has obtained PDF bytes and metadata from its own Firebase calls:
 
 ```js
-const database = openMobileSheetsDatabase(databasePath, { readOnly: false });
-try {
-    database.updateFileMetadata(fileId, {
-        path: "/testMobileSheets/score.pdf",
-        lastModified: 1744267535000,
-        fileSize: 168209,
-        fileHash: 1241453325,
-    });
-} finally {
-    database.close();
-}
-```
+import { createMobileSheetsBackup } from "mobilesheets-db-update/browser";
 
-The update is transactional: it updates the selected row in `Files` and its
-song's `LastModified` value in `Songs`. Back up the database before enabling
-writes.
-
-## Website integration boundary
-
-This is a Node.js package, not a browser script. Import it from server-side
-code only; do not bundle it into a client-side Nuxt page. Browsers cannot open
-an arbitrary Dropbox-synced path or access Node's built-in SQLite module. A
-website must call this package from its Node.js server; static hosting without
-a Node.js server needs a separate backend or a browser-specific implementation.
-
-The package does not search Dropbox, access files, or change any database
-until an API method is explicitly called.
-
-## Create a MobileSheets backup
-
-`createMobileSheetsBackup` builds a version 3.9.54-style `.msb` container and
-returns the download filename and bytes. It creates a fresh MobileSheets
-database, embeds the supplied PDFs, and stores each file's title, optional
-artist, and optional keywords.
-
-```js
-import { readFile } from "node:fs/promises";
-import { createMobileSheetsBackup } from "mobilesheets-db-update";
-
-async function createBackupResponse() {
-    const backup = createMobileSheetsBackup({
-        libraryName: "test",
-        date: new Date("2026-12-23T12:00:00Z"),
+async function downloadBackup(pdfBytes, metadata) {
+    const backup = await createMobileSheetsBackup({
+        libraryName: "My library",
         files: [{
-            name: "example.pdf",
-            data: await readFile("example.pdf"),
+            name: "score.pdf",
+            data: new Uint8Array(pdfBytes),
             metadata: {
-                title: "Example",
-                artist: "Example Artist",
-                keywords: "concert",
+                title: metadata.title,
+                artist: metadata.artist,
+                keywords: metadata.keywords,
             },
         }],
     });
 
-    return new Response(backup.data, {
-        headers: {
-            "Content-Type": backup.mimeType,
-            "Content-Disposition": `attachment; filename="${backup.fileName}"`,
-        },
-    });
+    const url = URL.createObjectURL(new Blob([backup.data], { type: backup.mimeType }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = backup.fileName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 ```
 
-`name` must be a basename ending in `.pdf`, and `data` must contain PDF bytes.
-The title defaults to the filename without `.pdf`; file size and MobileSheets
-hash are calculated automatically. The returned bytes can be sent by a Node
-server as an attachment. This package does not add a website button or browser
-file picker.
+`data` must be a `Uint8Array` of PDF bytes; the browser entry is asynchronous.
+An optional `lastModified` is a timestamp in milliseconds. The title defaults
+to the filename without `.pdf`. The browser entry reads each PDF's page count,
+and computes its size and MobileSheets hash automatically. It rejects
+unreadable or encrypted PDFs. `date` and `backupName` can optionally control
+the output filename; see [browser.d.ts](./browser.d.ts).
 
-The container framing and schema are based on the supplied MobileSheets
-3.9.54 backup. The generated database contains new songs/files and optional
-artist links, but leaves annotations, setlists, audio, and other per-library
-data empty. Restore compatibility has not been verified inside the MobileSheets
-app; test with a disposable library before relying on a generated backup.
+Use a bundler such as Vite to bundle the package and its dependencies. The
+SQLite WebAssembly binary is embedded in the bundle: no SQLite server, CDN, or
+separately hosted WASM file is required. The browser must support WebAssembly.
+The package keeps PDFs and the generated backup in memory, so very large
+selections can exceed device memory.
+
+## Node.js API
+
+The original synchronous Node API is still available from the package root:
+
+```js
+import { createMobileSheetsBackup, openMobileSheetsDatabase } from "mobilesheets-db-update";
+```
+
+`openMobileSheetsDatabase(path)` opens a local database read-only by default;
+pass `{ readOnly: false }` to explicitly enable `updateFileMetadata`. Close
+the connection with `database.close()`. This API requires Node.js 22.13 or
+newer and is not available in the browser. The Node backup API retains its
+original single-page default; use the browser entry to automatically detect
+PDF page counts.
+
+## Compatibility
+
+The container framing and schema are based on a MobileSheets 3.9.54 backup.
+The generated database contains new songs/files and optional artist links,
+but leaves annotations, setlists, audio, and other per-library data empty.
+Restore compatibility has not been verified inside MobileSheets; test with a
+disposable library before relying on a generated backup.
+
+The browser schema is generated from `mobilesheets-schema.sql`. If that file
+changes, regenerate `schema.mjs` as a JavaScript string export; the test suite
+checks that the two versions match.

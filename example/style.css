@@ -1,0 +1,49 @@
+:root { font-family: system-ui, sans-serif; color: #233942; background: #f5f4ed; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1030px; margin: auto; padding: 68px 28px 48px; }
+header { margin-bottom: 38px; }
+.eyebrow { color: #607c7b; font-size: 11px; font-weight: 700; letter-spacing: .19em; }
+h1 { margin: 14px 0; font: 400 clamp(42px, 6vw, 68px)/1.04 "DM Serif Display", Georgia, serif; letter-spacing: -.025em; color: #183541; }
+h1 em { color: #71998f; }
+.intro { max-width: 510px; color: #63747a; line-height: 1.65; }
+.privacy { display: inline-flex; gap: 9px; align-items: center; margin-top: 6px; padding: 9px 13px; border-radius: 20px; background: #e6eee6; color: #426d5f; font-size: 12px; font-weight: 700; }
+.privacy span { color: #77a88c; font-size: 10px; }
+.panel { background: white; border: 1px solid #e6e9e3; border-radius: 15px; padding: 28px 30px; margin: 16px 0; box-shadow: 0 6px 22px #273c3710; }
+.section-title { display: flex; gap: 15px; align-items: flex-start; margin-bottom: 22px; }
+.section-title > span { display: grid; place-items: center; border-radius: 8px; width: 35px; height: 35px; color: #4f8174; background: #edf4ef; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+h2, h3, p { margin: 0; }
+h2 { font: 400 24px "DM Serif Display", Georgia, serif; color: #213e47; }
+.section-title p, .table-heading p, .actions p { color: #81908e; font-size: 13px; margin-top: 5px; }
+label[for="library-name"] { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; }
+input { font: inherit; color: #233942; border: 1px solid #dfe6e2; border-radius: 7px; padding: 10px 12px; background: #fff; }
+input:focus-visible, button:focus-visible, .drop-zone:focus-within .browse { outline: 2px solid #5b9986; outline-offset: 2px; }
+#library-name { width: min(100%, 430px); }
+.drop-zone { border: 1.5px dashed #b6d1c5; border-radius: 11px; background: #f8fbf8; padding: 28px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.drop-zone.dragging { background: #eaf5ee; border-color: #42806f; }
+.drop-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #e4f0e9; color: #548875; font-size: 22px; }
+.drop-zone strong { font-size: 14px; }
+.drop-zone > span { font-size: 12px; color: #8a9a96; }
+.browse { display: inline-block; margin-top: 5px; padding: 9px 15px; border: 1px solid #a6c3b4; border-radius: 7px; color: #376d5d; font-size: 12px; font-weight: 700; cursor: pointer; }
+#file-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.table-heading { display: flex; justify-content: space-between; align-items: center; margin: 29px 0 15px; }
+h3 { font-size: 14px; }
+.count { background: #f1f4ef; color: #71837c; border-radius: 20px; padding: 6px 10px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 680px; }
+th { padding: 11px 9px; text-align: left; background: #f7f9f6; color: #8c9a95; font-size: 10px; letter-spacing: .08em; }
+td { padding: 10px 6px; border-bottom: 1px solid #eef1ed; }
+td input { width: 100%; min-width: 120px; font-size: 12px; }
+.file-name { max-width: 215px; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
+.empty { padding: 24px; text-align: center; color: #9aa8a2; font-size: 13px; }
+button { font: inherit; cursor: pointer; }
+.remove { border: 0; background: transparent; color: #9dada6; font-size: 22px; }
+.actions { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 18px 4px; }
+.actions strong { font-size: 14px; }
+#create { border: 0; border-radius: 8px; padding: 14px 19px; background: #315f52; color: white; font-size: 13px; font-weight: 700; }
+#create span { margin-left: 18px; }
+#create:disabled { opacity: .5; cursor: not-allowed; }
+#status { min-height: 20px; color: #426d5f; font-size: 13px; overflow-wrap: anywhere; }
+.footnote { margin-top: 20px; color: #87958f; font-size: 12px; line-height: 1.5; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+@media (max-width: 600px) { main { padding: 38px 16px; } .panel { padding: 22px 18px; } .actions { align-items: stretch; flex-direction: column; } #create { width: 100%; } }

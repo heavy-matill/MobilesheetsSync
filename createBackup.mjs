@@ -1,15 +1,10 @@
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-
 const FILE_HASH_SEED = 0xc58f1a7b;
-const FILE_MARKER = Buffer.from("11deda2c5161659c", "hex");
-const FORMAT_MAGIC = Buffer.from("499602d7", "hex");
+const FILE_MARKER = Uint8Array.of(0x11, 0xde, 0xda, 0x2c, 0x51, 0x61, 0x65, 0x9c);
+const FORMAT_MAGIC = Uint8Array.of(0x49, 0x96, 0x02, 0xd7);
 const FORMAT_VERSION = 1;
 const MOBILE_SHEETS_VERSION = "3.9.54";
-const SCHEMA_URL = new URL("./mobilesheets-schema.sql", import.meta.url);
 const SYMBOL_CATEGORIES = ["standard", "jazz", "jazzcord", "percussion", "user"];
-
-let schemaSql;
+const encoder = new TextEncoder();
 
 export function murmurHash3X86_32(data, seed = 0) {
     if (!(data instanceof Uint8Array)) {
@@ -19,13 +14,14 @@ export function murmurHash3X86_32(data, seed = 0) {
         throw new TypeError("seed must be an integer");
     }
 
-    const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    const bytes = data;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     let hash = seed >>> 0;
     const blockCount = Math.floor(bytes.length / 4);
 
     for (let block = 0; block < blockCount; block += 1) {
         const offset = block * 4;
-        let value = bytes.readUInt32LE(offset);
+        let value = view.getUint32(offset, true);
         value = Math.imul(value, 0xcc9e2d51);
         value = (value << 15) | (value >>> 17);
         value = Math.imul(value, 0x1b873593);
@@ -64,12 +60,12 @@ export function calculateMobileSheetsFileHash(data) {
     return murmurHash3X86_32(data, FILE_HASH_SEED) | 0;
 }
 
-export function createMobileSheetsBackup({
+export function createBackupWithDatabase({
     libraryName,
     files,
     date = new Date(),
     backupName = libraryName,
-} = {}) {
+} = {}, openDatabase, schemaSql) {
     assertNonEmptyString(libraryName, "libraryName");
     assertMaxLength(libraryName, 255, "libraryName");
     if (!Array.isArray(files) || files.length === 0) {
@@ -91,7 +87,7 @@ export function createMobileSheetsBackup({
     const fileName = `${toSlug(backupNameStem)}_${datePart}.msb`;
     const databaseFile = `${toSlug(libraryName)}.db`;
     const preparedFiles = prepareFiles(files, timestamp);
-    const database = createDatabase(preparedFiles, timestamp);
+    const database = createDatabase(preparedFiles, timestamp, openDatabase, schemaSql);
 
     const settings = createSettingsXml({
         libraryName,
@@ -99,22 +95,21 @@ export function createMobileSheetsBackup({
         fileName,
         timestamp,
     });
-    const filters = Buffer.from(
-        '<?xml version="1.0" encoding="utf-8" standalone="yes"?><UserFilters><Filters><Filter><Name>tempUserFilter</Name><MetronomeFilter>0</MetronomeFilter><AudioFilter>0</AudioFilter><SearchSpinner>0</SearchSpinner><Mode1>0</Mode1><Mode2>0</Mode2><Mode3>0</Mode3><Mode4>0</Mode4><Mode5>0</Mode5><Mode6>0</Mode6><Mode7>0</Mode7><Mode8>0</Mode8><Mode9>0</Mode9><Mode10>0</Mode10></Filter></Filters><Version>1</Version></UserFilters>',
-        "utf8"
+    const filters = encoder.encode(
+        '<?xml version="1.0" encoding="utf-8" standalone="yes"?><UserFilters><Filters><Filter><Name>tempUserFilter</Name><MetronomeFilter>0</MetronomeFilter><AudioFilter>0</AudioFilter><SearchSpinner>0</SearchSpinner><Mode1>0</Mode1><Mode2>0</Mode2><Mode3>0</Mode3><Mode4>0</Mode4><Mode5>0</Mode5><Mode6>0</Mode6><Mode7>0</Mode7><Mode8>0</Mode8><Mode9>0</Mode9><Mode10>0</Mode10></Filter></Filters><Version>1</Version></UserFilters>'
     );
-    const symbols = Buffer.from(JSON.stringify(
+    const symbols = encoder.encode(JSON.stringify(
         Object.fromEntries(SYMBOL_CATEGORIES.map((category) => [
             category,
             { symbol: [] },
         ]))
-    ), "utf8");
+    ));
 
     const chunks = [
         FORMAT_MAGIC,
         uint32Buffer(FORMAT_VERSION),
-        uint16Buffer(Buffer.byteLength("not_included")),
-        Buffer.from("not_included", "utf8"),
+        uint16Buffer(12),
+        encoder.encode("not_included"),
         lengthPrefixed(settings),
         lengthPrefixed(filters),
         lengthPrefixed(symbols),
@@ -131,12 +126,12 @@ export function createMobileSheetsBackup({
             file.data
         );
     }
-    chunks.push(Buffer.alloc(8, 0xff));
+    chunks.push(new Uint8Array(8).fill(0xff));
 
     return {
         fileName,
         mimeType: "application/octet-stream",
-        data: Buffer.concat(chunks),
+        data: concat(chunks),
     };
 }
 
@@ -166,8 +161,9 @@ function prepareFiles(files, timestamp) {
         if (!(file.data instanceof Uint8Array)) {
             throw new TypeError(`files[${index}].data must be a Uint8Array`);
         }
-        const data = Buffer.from(file.data);
-        if (data.length < 5 || data.toString("ascii", 0, 5) !== "%PDF-") {
+        const data = Uint8Array.from(file.data);
+        if (data.length < 5 || data[0] !== 0x25 || data[1] !== 0x50
+            || data[2] !== 0x44 || data[3] !== 0x46 || data[4] !== 0x2d) {
             throw new TypeError(`files[${index}].data is not a PDF`);
         }
 
@@ -193,6 +189,10 @@ function prepareFiles(files, timestamp) {
         if (!Number.isSafeInteger(lastModified) || lastModified < 0) {
             throw new TypeError(`files[${index}].lastModified must be a non-negative safe integer`);
         }
+        const pageCount = file.pageCount ?? 1;
+        if (!Number.isSafeInteger(pageCount) || pageCount < 1) {
+            throw new TypeError(`files[${index}].pageCount must be a positive safe integer`);
+        }
         return {
             id: index + 1,
             name: file.name,
@@ -201,17 +201,15 @@ function prepareFiles(files, timestamp) {
             artist,
             keywords,
             lastModified,
+            pageCount,
             fileHash: calculateMobileSheetsFileHash(data),
         };
     });
 }
 
-function createDatabase(files, timestamp) {
-    const database = new DatabaseSync(":memory:");
+function createDatabase(files, timestamp, openDatabase, schemaSql) {
+    const database = openDatabase();
     try {
-        if (schemaSql === undefined) {
-            schemaSql = readFileSync(SCHEMA_URL, "utf8");
-        }
         database.exec(schemaSql);
         database.prepare("INSERT INTO Defaults (Id, Initialized) VALUES (1, 1)").run();
 
@@ -225,7 +223,7 @@ function createDatabase(files, timestamp) {
             INSERT INTO Files (
                 Id, SongId, Path, PageOrder, FileSize, LastModified, Source, Type,
                 Password, SourceFilePageCount, FileHash, Width, Height
-            ) VALUES (?, ?, ?, '1-1', ?, ?, 1, 1, '', 1, ?, -1, -1)
+            ) VALUES (?, ?, ?, ?, ?, ?, 1, 1, '', ?, ?, -1, -1)
         `);
         const insertArtist = database.prepare(`
             INSERT INTO Artists (Id, Name, DateCreated, LastModified)
@@ -250,8 +248,10 @@ function createDatabase(files, timestamp) {
                 file.id,
                 file.id,
                 file.name,
+                `1-${file.pageCount}`,
                 file.data.length,
                 file.lastModified,
+                file.pageCount,
                 file.fileHash
             );
 
@@ -270,7 +270,7 @@ function createDatabase(files, timestamp) {
         if (check.quick_check !== "ok") {
             throw new Error(`Generated MobileSheets database failed integrity check: ${check.quick_check}`);
         }
-        return Buffer.from(database.serialize());
+        return database.serialize();
     } finally {
         database.close();
     }
@@ -312,10 +312,7 @@ function createSettingsXml({ libraryName, databaseFile, fileName, timestamp }) {
         }
         return `<${type} name="${safeName}">${safeValue}</${type}>`;
     }).join("");
-    return Buffer.from(
-        `<?xml version="1.0" encoding="utf-8" standalone="yes"?><map>${body}</map>`,
-        "utf8"
-    );
+    return encoder.encode(`<?xml version="1.0" encoding="utf-8" standalone="yes"?><map>${body}</map>`);
 }
 
 function escapeXml(value) {
@@ -329,25 +326,35 @@ function escapeXml(value) {
 }
 
 function lengthPrefixed(data) {
-    return Buffer.concat([uint64Buffer(BigInt(data.length)), data]);
+    return concat([uint64Buffer(BigInt(data.length)), data]);
 }
 
 function uint16Buffer(value) {
-    const buffer = Buffer.alloc(2);
-    buffer.writeUInt16BE(value);
+    const buffer = new Uint8Array(2);
+    new DataView(buffer.buffer).setUint16(0, value);
     return buffer;
 }
 
 function uint32Buffer(value) {
-    const buffer = Buffer.alloc(4);
-    buffer.writeUInt32BE(value);
+    const buffer = new Uint8Array(4);
+    new DataView(buffer.buffer).setUint32(0, value);
     return buffer;
 }
 
 function uint64Buffer(value) {
-    const buffer = Buffer.alloc(8);
-    buffer.writeBigUInt64BE(value);
+    const buffer = new Uint8Array(8);
+    new DataView(buffer.buffer).setBigUint64(0, value);
     return buffer;
+}
+
+function concat(chunks) {
+    const result = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+    let offset = 0;
+    for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return result;
 }
 
 function toSlug(value) {

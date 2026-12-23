@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-export { createMobileSheetsBackup } from "./createBackup.mjs";
+export { createMobileSheetsBackup } from "./nodeBackup.mjs";
 
 const FILE_COLUMNS = "Id, SongId, Path, PageOrder, FileSize, LastModified, FileHash";
 
