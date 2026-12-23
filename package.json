@@ -1,15 +1,32 @@
 {
   "name": "mobilesheets-db-update",
   "version": "1.0.0",
-  "description": "",
+  "description": "Reusable Node.js API for reading and updating MobileSheets databases",
   "license": "ISC",
   "author": "",
   "type": "commonjs",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    }
   },
-  "dependencies": {
+  "files": [
+    "createBackup.mjs",
+    "index.mjs",
+    "index.d.ts",
+    "README.md",
+    "mobilesheets-schema.sql"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
     "better-sqlite3": "^11.9.1",
     "inquirer": "^12.6.0",
     "murmurhash3js": "^3.0.1",
