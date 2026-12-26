@@ -12,7 +12,10 @@ npm run example
 ```
 
 Open the address printed by Vite, drop or select PDFs, edit their metadata,
-and choose **Create backup**. Generation and download happen locally in your
+and choose **Create backup**. To update an existing library for synchronization,
+also select a recent MobileSheets backup and choose replacement PDFs whose
+filenames match the files in that backup. In this mode, existing song metadata
+is preserved rather than edited. Generation and download happen locally in your
 browser. `npm run build:example` produces a static site in `example/dist`.
 Vite's development server only serves the files; it does not process PDFs.
 
@@ -62,6 +65,31 @@ and computes its size and MobileSheets hash automatically. It rejects
 unreadable or encrypted PDFs. `date` and `backupName` can optionally control
 the output filename; see [browser.d.ts](./browser.d.ts).
 
+### Update an existing backup
+
+Use the existing backup as a template when synchronizing changed PDFs into
+the same MobileSheets library:
+
+```js
+import { createMobileSheetsSyncBackup } from "mobilesheets-db-update/browser";
+
+const backup = await createMobileSheetsSyncBackup({
+    sourceBackup: new Uint8Array(existingBackupBytes),
+    files: [{ name: "score.pdf", data: new Uint8Array(updatedPdfBytes) }],
+    backupName: "updated_library",
+});
+```
+
+Download `backup.data` as shown above, then select it under **Synchronize
+library > Synchronize with a backup file**. Filenames must match exactly apart
+from case and Unicode normalization, and each filename must identify one
+embedded PDF belonging to a song with one file. Song identities, metadata,
+annotations, setlists and unrelated files are retained from the source backup.
+The source bytes are not modified. Files with custom page order cannot be
+replaced with PDFs having a different page count. Unmatched, ambiguous, and
+unchanged selections are reported as errors. Use a recent source backup and
+keep a separate original copy.
+
 Use a bundler such as Vite to bundle the package and its dependencies. The
 SQLite WebAssembly binary is embedded in the bundle: no SQLite server, CDN, or
 separately hosted WASM file is required. The browser must support WebAssembly.
@@ -79,14 +107,19 @@ import { createMobileSheetsBackup } from "mobilesheets-db-update";
 This API requires Node.js 22.13 or newer and is not available in the browser.
 It retains its original single-page default; use the browser entry to
 automatically detect PDF page counts.
+The package root also exports the asynchronous `createMobileSheetsSyncBackup`
+API with the same arguments as the browser entry.
 
 ## Compatibility
 
 The container framing and schema are based on a MobileSheets 3.9.54 backup.
+An updated backup based on an existing library was successfully synchronized
+in the app for the supplied test library. Other versions and layouts are not
+guaranteed to work.
 The generated database contains new songs/files and optional artist links,
 but leaves annotations, setlists, audio, and other per-library data empty.
-Restore compatibility has not been verified inside MobileSheets; test with a
-disposable library before relying on a generated backup.
+Standalone new-library backup compatibility has not been verified inside
+MobileSheets; test with a disposable library before relying on it.
 
 The browser schema is generated from `mobilesheets-schema.sql`. If that file
 changes, regenerate `schema.mjs` as a JavaScript string export; the test suite

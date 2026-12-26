@@ -76,15 +76,8 @@ export function createBackupWithDatabase({
     }
     assertNonEmptyString(backupName, "backupName");
 
-    const backupDate = new Date(date.getTime());
-    const timestamp = backupDate.getTime();
-    const datePart = backupDate.toISOString().slice(0, 10);
-    let backupNameStem = backupName.replace(/\.msb$/i, "");
-    const datedSuffix = `_${datePart}`;
-    if (backupNameStem.endsWith(datedSuffix) && backupNameStem.length > datedSuffix.length) {
-        backupNameStem = backupNameStem.slice(0, -datedSuffix.length);
-    }
-    const fileName = `${toSlug(backupNameStem)}_${datePart}.msb`;
+    const timestamp = date.getTime();
+    const fileName = makeBackupFileName(backupName, date);
     const databaseFile = `${toSlug(libraryName)}.db`;
     const preparedFiles = prepareFiles(files, timestamp);
     const database = createDatabase(preparedFiles, timestamp, openDatabase, schemaSql);
@@ -112,10 +105,10 @@ export function createBackupWithDatabase({
         encoder.encode("not_included"),
         lengthPrefixed(settings),
         lengthPrefixed(filters),
+        uint64Buffer(0n),
         lengthPrefixed(symbols),
+        uint32Buffer(0),
         lengthPrefixed(database),
-        FILE_MARKER,
-        uint64Buffer(BigInt(preparedFiles.length)),
     ];
 
     for (const file of preparedFiles) {
@@ -133,6 +126,20 @@ export function createBackupWithDatabase({
         mimeType: "application/octet-stream",
         data: concat(chunks),
     };
+}
+
+export function makeBackupFileName(backupName, date) {
+    assertNonEmptyString(backupName, "backupName");
+    if (!(date instanceof Date) || !Number.isSafeInteger(date.getTime())) {
+        throw new TypeError("date must be a valid Date");
+    }
+    const datePart = date.toISOString().slice(0, 10);
+    let backupNameStem = backupName.replace(/\.msb$/i, "");
+    const datedSuffix = `_${datePart}`;
+    if (backupNameStem.endsWith(datedSuffix) && backupNameStem.length > datedSuffix.length) {
+        backupNameStem = backupNameStem.slice(0, -datedSuffix.length);
+    }
+    return `${toSlug(backupNameStem)}_${datePart}.msb`;
 }
 
 function prepareFiles(files, timestamp) {
@@ -307,8 +314,8 @@ function createSettingsXml({ libraryName, databaseFile, fileName, timestamp }) {
     const body = entries.map(([type, name, value]) => {
         const safeName = escapeXml(name);
         const safeValue = escapeXml(String(value));
-        if (type === "boolean") {
-            return `<boolean name="${safeName}" value="${safeValue}"/>`;
+        if (type !== "string") {
+            return `<${type} name="${safeName}" value="${safeValue}"/>`;
         }
         return `<${type} name="${safeName}">${safeValue}</${type}>`;
     }).join("");

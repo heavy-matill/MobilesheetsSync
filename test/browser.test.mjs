@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { PDFDocument } from "pdf-lib";
-import { createMobileSheetsBackup } from "../browser.mjs";
+import { createMobileSheetsBackup, createMobileSheetsSyncBackup } from "../browser.mjs";
+import { calculateMobileSheetsFileHash } from "../createBackup.mjs";
 import schema from "../schema.mjs";
 
 async function makePdf(pageCount) {
@@ -15,10 +16,30 @@ async function makePdf(pageCount) {
 function extractDatabase(bytes) {
     const buffer = Buffer.from(bytes);
     let cursor = 10 + buffer.readUInt16BE(8);
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
         cursor += 8 + Number(buffer.readBigUInt64BE(cursor));
     }
+    cursor += 4;
     return buffer.subarray(cursor + 8, cursor + 8 + Number(buffer.readBigUInt64BE(cursor)));
+}
+
+function extractRecords(bytes) {
+    const buffer = Buffer.from(bytes);
+    let cursor = 10 + buffer.readUInt16BE(8);
+    for (let i = 0; i < 4; i += 1) cursor += 8 + Number(buffer.readBigUInt64BE(cursor));
+    cursor += 4;
+    cursor += 8 + Number(buffer.readBigUInt64BE(cursor));
+    const records = new Map();
+    while (!buffer.subarray(cursor, cursor + 8).equals(Buffer.alloc(8, 0xff))) {
+        assert.equal(buffer.subarray(cursor, cursor + 8).toString("hex"), "11deda2c5161659c");
+        const id = Number(buffer.readBigUInt64BE(cursor + 8));
+        const size = Number(buffer.readBigUInt64BE(cursor + 16));
+        cursor += 24;
+        records.set(id, buffer.subarray(cursor, cursor + size));
+        cursor += size;
+    }
+    assert.equal(cursor + 8, buffer.length);
+    return records;
 }
 
 test("browser backup includes PDF pages and metadata in a valid database", async () => {
@@ -78,4 +99,72 @@ test("browser backup rejects duplicate filenames", async () => {
 
 test("browser schema matches the Node schema", () => {
     assert.equal(schema, readFileSync(new URL("../mobilesheets-schema.sql", import.meta.url), "utf8"));
+});
+
+test("sync backup replaces matching PDFs and preserves other songs and metadata", async () => {
+    const oldPdf = await makePdf(1);
+    const untouchedPdf = await makePdf(3);
+    const replacement = await makePdf(2);
+    const original = await createMobileSheetsBackup({
+        libraryName: "test",
+        date: new Date("2026-01-01T00:00:00Z"),
+        files: [
+            { name: "score.pdf", data: oldPdf, metadata: { title: "Original", artist: "Artist" } },
+            { name: "other.pdf", data: untouchedPdf, metadata: { title: "Other" } },
+        ],
+    });
+    const originalBytes = Uint8Array.from(original.data);
+    const updated = await createMobileSheetsSyncBackup({
+        sourceBackup: original.data,
+        files: [{ name: "SCORE.pdf", data: replacement }],
+        date: new Date("2026-01-02T00:00:00Z"),
+    });
+    assert.deepEqual(original.data, originalBytes);
+    const before = extractRecords(original.data);
+    const after = extractRecords(updated.data);
+    assert.deepEqual([...before.keys()], [...after.keys()]);
+    assert.deepEqual(after.get(1), Buffer.from(replacement));
+    assert.deepEqual(after.get(2), before.get(2));
+    const database = new DatabaseSync(":memory:");
+    try {
+        database.deserialize(extractDatabase(updated.data));
+        const row = database.prepare(`SELECT f.Id, f.SongId, f.Path, f.FileSize, f.FileHash,
+            f.SourceFilePageCount, f.PageOrder, f.LastModified, s.Title, s.LastModified AS SongModified
+            FROM Files f JOIN Songs s ON s.Id = f.SongId WHERE f.SongId = 1`).get();
+        assert.equal(row.Id, 1);
+        assert.equal(row.Path, "score.pdf");
+        assert.equal(row.Title, "Original");
+        assert.equal(row.FileSize, replacement.length);
+        assert.equal(row.FileHash, calculateMobileSheetsFileHash(replacement));
+        assert.equal(row.SourceFilePageCount, 2);
+        assert.equal(row.PageOrder, "1-2");
+        assert.equal(row.LastModified, row.SongModified);
+        assert.ok(row.LastModified >= Date.parse("2026-01-02T00:00:00Z"));
+        assert.equal(database.prepare("SELECT Title FROM Songs WHERE Id = 2").get().Title, "Other");
+        assert.equal(database.prepare("SELECT Name FROM Artists").get().Name, "Artist");
+    } finally {
+        database.close();
+    }
+});
+
+test("sync backup rejects unmatched, duplicate, unchanged and malformed inputs", async () => {
+    const oldPdf = await makePdf(1);
+    const replacement = await makePdf(2);
+    const original = await createMobileSheetsBackup({
+        libraryName: "test",
+        files: [{ name: "score.pdf", data: oldPdf }],
+    });
+    const options = { sourceBackup: original.data };
+    await assert.rejects(createMobileSheetsSyncBackup({
+        ...options, files: [{ name: "missing.pdf", data: replacement }],
+    }), /exactly one matching PDF/);
+    await assert.rejects(createMobileSheetsSyncBackup({
+        ...options, files: [{ name: "score.pdf", data: replacement }, { name: "SCORE.pdf", data: replacement }],
+    }), /Duplicate PDF filename/);
+    await assert.rejects(createMobileSheetsSyncBackup({
+        ...options, files: [{ name: "score.pdf", data: oldPdf }],
+    }), /No replacement PDF differs/);
+    await assert.rejects(createMobileSheetsSyncBackup({
+        sourceBackup: original.data.subarray(0, 100), files: [{ name: "score.pdf", data: replacement }],
+    }), /Invalid or truncated/);
 });

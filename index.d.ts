@@ -25,3 +25,6 @@ export interface MobileSheetsBackup {
 export declare function createMobileSheetsBackup(
     options: MobileSheetsBackupOptions
 ): MobileSheetsBackup;
+
+export { createMobileSheetsSyncBackup } from "./browser.js";
+export type { MobileSheetsSyncBackupOptions } from "./browser.js";

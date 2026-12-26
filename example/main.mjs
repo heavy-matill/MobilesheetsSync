@@ -1,4 +1,4 @@
-import { createMobileSheetsBackup } from "mobilesheets-db-update/browser";
+import { createMobileSheetsBackup, createMobileSheetsSyncBackup } from "mobilesheets-db-update/browser";
 import "./style.css";
 
 const fileInput = document.querySelector("#file-input");
@@ -8,6 +8,8 @@ const count = document.querySelector("#file-count");
 const empty = document.querySelector("#empty-state");
 const createButton = document.querySelector("#create");
 const libraryName = document.querySelector("#library-name");
+const sourceBackup = document.querySelector("#source-backup");
+const metadataHint = document.querySelector("#metadata-hint");
 const status = document.querySelector("#status");
 const files = [];
 let generating = false;
@@ -19,6 +21,10 @@ function render() {
     createButton.disabled = generating || files.length === 0;
     fileInput.disabled = generating;
     libraryName.disabled = generating;
+    sourceBackup.disabled = generating;
+    metadataHint.textContent = sourceBackup.files.length
+        ? "PDF filenames must match the backup. Existing metadata is preserved."
+        : "Edit metadata before creating your backup.";
 
     for (const entry of files) {
         const row = document.createElement("tr");
@@ -32,7 +38,7 @@ function render() {
             const input = document.createElement("input");
             input.value = entry[field];
             input.maxLength = 255;
-            input.disabled = generating;
+            input.disabled = generating || sourceBackup.files.length > 0;
             input.setAttribute("aria-label", `${label} for ${entry.file.name}`);
             input.addEventListener("input", () => { entry[field] = input.value; });
             cell.append(input);
@@ -77,6 +83,7 @@ fileInput.addEventListener("change", () => {
     addFiles(fileInput.files);
     fileInput.value = "";
 });
+sourceBackup.addEventListener("change", render);
 
 for (const eventName of ["dragenter", "dragover"]) {
     dropZone.addEventListener(eventName, (event) => {
@@ -104,7 +111,13 @@ createButton.addEventListener("click", async () => {
             lastModified: entry.file.lastModified,
             metadata: { title: entry.title, artist: entry.artist, keywords: entry.keywords },
         })));
-        const backup = await createMobileSheetsBackup({ libraryName: libraryName.value, files: selectedFiles });
+        const backup = sourceBackup.files.length
+            ? await createMobileSheetsSyncBackup({
+                sourceBackup: new Uint8Array(await sourceBackup.files[0].arrayBuffer()),
+                backupName: libraryName.value,
+                files: selectedFiles.map(({ name, data }) => ({ name, data })),
+            })
+            : await createMobileSheetsBackup({ libraryName: libraryName.value, files: selectedFiles });
         const url = URL.createObjectURL(new Blob([backup.data], { type: backup.mimeType }));
         const link = document.createElement("a");
         link.href = url;

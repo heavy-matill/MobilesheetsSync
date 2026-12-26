@@ -1,15 +1,16 @@
 import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import { PDFDocument } from "pdf-lib";
 import { createBackupWithDatabase } from "./createBackup.mjs";
+import { updateMobileSheetsBackup } from "./syncBackup.mjs";
 import schema from "./schema.mjs";
 
 let sqlitePromise;
 
-export async function createMobileSheetsBackup(options) {
-    if (!options || !Array.isArray(options.files) || options.files.length === 0) {
+async function preparePdfs(files) {
+    if (!Array.isArray(files) || files.length === 0) {
         throw new TypeError("files must be a non-empty array");
     }
-    const files = await Promise.all(options.files.map(async (file, index) => {
+    return Promise.all(files.map(async (file, index) => {
         if (!file || !(file.data instanceof Uint8Array)) {
             throw new TypeError(`files[${index}].data must be a Uint8Array`);
         }
@@ -21,13 +22,21 @@ export async function createMobileSheetsBackup(options) {
         }
         return { ...file, pageCount: document.getPageCount() };
     }));
+}
+
+function getSqlite() {
     if (!sqlitePromise) {
         sqlitePromise = initSqlJs().catch((error) => {
             sqlitePromise = undefined;
             throw error;
         });
     }
-    const sqlite = await sqlitePromise;
+    return sqlitePromise;
+}
+
+export async function createMobileSheetsBackup(options) {
+    const files = await preparePdfs(options?.files);
+    const sqlite = await getSqlite();
     return createBackupWithDatabase({ ...options, files }, () => {
         const database = new sqlite.Database();
         return {
@@ -48,4 +57,10 @@ export async function createMobileSheetsBackup(options) {
             close: () => database.close(),
         };
     }, schema);
+}
+
+export async function createMobileSheetsSyncBackup(options) {
+    const files = await preparePdfs(options?.files);
+    const sqlite = await getSqlite();
+    return updateMobileSheetsBackup({ ...options, files }, sqlite);
 }

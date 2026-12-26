@@ -28,15 +28,15 @@ function parseBackup(data) {
 
     const settings = readSection(data, cursor);
     const filters = readSection(data, settings.next);
-    const symbols = readSection(data, filters.next);
-    const database = readSection(data, symbols.next);
+    const optional = readSection(data, filters.next);
+    assert.equal(optional.data.length, 0);
+    const symbols = readSection(data, optional.next);
+    assert.equal(data.readUInt32BE(symbols.next), 0);
+    const database = readSection(data, symbols.next + 4);
     cursor = database.next;
 
-    assert.deepEqual(data.subarray(cursor, cursor + 8), fileMarker);
-    const fileCount = Number(data.readBigUInt64BE(cursor + 8));
-    cursor += 16;
     const files = [];
-    for (let index = 0; index < fileCount; index += 1) {
+    while (!data.subarray(cursor, cursor + 8).equals(Buffer.alloc(8, 0xff))) {
         assert.deepEqual(data.subarray(cursor, cursor + 8), fileMarker);
         const id = Number(data.readBigUInt64BE(cursor + 8));
         const size = Number(data.readBigUInt64BE(cursor + 16));

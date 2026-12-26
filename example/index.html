@@ -16,8 +16,10 @@
       </header>
 
       <section class="panel" aria-labelledby="setup-heading">
-        <div class="section-title"><span>01</span><div><h2 id="setup-heading">Your library</h2><p>Give this collection a name.</p></div></div>
-        <label for="library-name">Library name</label>
+        <div class="section-title"><span>01</span><div><h2 id="setup-heading">Your library</h2><p>Select an existing backup to replace PDFs for synchronization, or leave it empty to create a new library.</p></div></div>
+        <label for="source-backup">Existing MobileSheets backup (optional)</label>
+        <input id="source-backup" type="file" accept=".msb">
+        <label for="library-name">Library / output name</label>
         <input id="library-name" value="My library" maxlength="255" required>
       </section>
 
@@ -30,7 +32,7 @@
           <label for="file-input" class="browse">Browse files</label>
           <input id="file-input" type="file" accept=".pdf,application/pdf" multiple>
         </div>
-        <div class="table-heading"><div><h3>Score details</h3><p>Edit metadata before creating your backup.</p></div><span id="file-count" class="count">0 files</span></div>
+        <div class="table-heading"><div><h3>Score details</h3><p id="metadata-hint">Edit metadata before creating your backup.</p></div><span id="file-count" class="count">0 files</span></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>FILE</th><th>TITLE</th><th>ARTIST</th><th>KEYWORDS</th><th><span class="sr-only">Remove</span></th></tr></thead>
@@ -45,7 +47,7 @@
         <button id="create" type="button" disabled>Create backup <span aria-hidden="true">↗</span></button>
       </div>
       <p id="status" role="status" aria-live="polite"></p>
-      <p class="footnote">Based on the MobileSheets 3.9.54 backup format. Restore compatibility has not been verified in the app; test with a disposable library first.</p>
+      <p class="footnote">Based on the MobileSheets 3.9.54 backup format. Updating an existing backup was tested for one library; standalone new-library compatibility is unverified. Keep an original backup.</p>
     </main>
     <script type="module" src="./main.mjs"></script>
   </body>
