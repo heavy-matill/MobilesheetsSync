@@ -70,6 +70,7 @@ test("creates a MobileSheets container with metadata and exact PDF bytes", () =>
                 keywords: "concert",
             },
         }],
+        setlists: [{ name: "Concert", fileIndexes: [0, 0] }],
     });
 
     assert.equal(backup.fileName, "test_library_2026-12-23.msb");
@@ -117,6 +118,10 @@ test("creates a MobileSheets container with metadata and exact PDF bytes", () =>
         assert.equal(
             database.prepare("SELECT COUNT(*) AS count FROM ArtistsSongs").get().count,
             1
+        );
+        assert.deepEqual(
+            database.prepare("SELECT SongId FROM SetlistSong ORDER BY Id").all().map((row) => row.SongId),
+            [1, 1]
         );
     } finally {
         database.close();

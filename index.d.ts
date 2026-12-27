@@ -12,6 +12,7 @@ export interface MobileSheetsBackupFile {
 export interface MobileSheetsBackupOptions {
     libraryName: string;
     files: MobileSheetsBackupFile[];
+    setlists?: Array<{ name: string; fileIndexes: number[] }>;
     date?: Date;
     backupName?: string;
 }

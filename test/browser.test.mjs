@@ -97,6 +97,41 @@ test("browser backup rejects duplicate filenames", async () => {
     );
 });
 
+test("browser backup includes ordered setlists and rejects invalid file references", async () => {
+    const pdf = await makePdf(1);
+    const options = {
+        libraryName: "test",
+        files: [{ name: "first.pdf", data: pdf }, { name: "second.pdf", data: pdf }],
+        setlists: [
+            { name: "Concert", fileIndexes: [1, 0, 1] },
+            { name: "Empty", fileIndexes: [] },
+        ],
+    };
+    const backup = await createMobileSheetsBackup(options);
+    const database = new DatabaseSync(":memory:");
+    try {
+        database.deserialize(extractDatabase(backup.data));
+        assert.deepEqual(database.prepare("SELECT Name, SortBy, Ascending FROM Setlists ORDER BY Id").all()
+            .map((row) => ({ ...row })), [
+            { Name: "Concert", SortBy: 0, Ascending: 1 },
+            { Name: "Empty", SortBy: 0, Ascending: 1 },
+        ]);
+        assert.deepEqual(database.prepare("SELECT SetlistId, SongId FROM SetlistSong ORDER BY Id").all()
+            .map((row) => ({ ...row })), [
+            { SetlistId: 1, SongId: 2 },
+            { SetlistId: 1, SongId: 1 },
+            { SetlistId: 1, SongId: 2 },
+        ]);
+    } finally {
+        database.close();
+    }
+    for (const badIndex of [-1, 2, 0.5, "0"]) {
+        await assert.rejects(createMobileSheetsBackup({
+            ...options, setlists: [{ name: "Invalid", fileIndexes: [badIndex] }],
+        }), /invalid file index/);
+    }
+});
+
 test("browser schema matches the Node schema", () => {
     assert.equal(schema, readFileSync(new URL("../mobilesheets-schema.sql", import.meta.url), "utf8"));
 });
@@ -112,6 +147,7 @@ test("sync backup replaces matching PDFs and preserves other songs and metadata"
             { name: "score.pdf", data: oldPdf, metadata: { title: "Original", artist: "Artist" } },
             { name: "other.pdf", data: untouchedPdf, metadata: { title: "Other" } },
         ],
+        setlists: [{ name: "Concert", fileIndexes: [1, 0, 1] }],
     });
     const originalBytes = Uint8Array.from(original.data);
     const updated = await createMobileSheetsSyncBackup({
@@ -142,6 +178,7 @@ test("sync backup replaces matching PDFs and preserves other songs and metadata"
         assert.ok(row.LastModified >= Date.parse("2026-01-02T00:00:00Z"));
         assert.equal(database.prepare("SELECT Title FROM Songs WHERE Id = 2").get().Title, "Other");
         assert.equal(database.prepare("SELECT Name FROM Artists").get().Name, "Artist");
+        assert.deepEqual(database.prepare("SELECT SongId FROM SetlistSong ORDER BY Id").all().map((row) => row.SongId), [2, 1, 2]);
     } finally {
         database.close();
     }

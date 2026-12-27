@@ -63,6 +63,7 @@ export function calculateMobileSheetsFileHash(data) {
 export function createBackupWithDatabase({
     libraryName,
     files,
+    setlists = [],
     date = new Date(),
     backupName = libraryName,
 } = {}, openDatabase, schemaSql) {
@@ -80,7 +81,8 @@ export function createBackupWithDatabase({
     const fileName = makeBackupFileName(backupName, date);
     const databaseFile = `${toSlug(libraryName)}.db`;
     const preparedFiles = prepareFiles(files, timestamp);
-    const database = createDatabase(preparedFiles, timestamp, openDatabase, schemaSql);
+    const preparedSetlists = prepareSetlists(setlists, preparedFiles.length);
+    const database = createDatabase(preparedFiles, preparedSetlists, timestamp, openDatabase, schemaSql);
 
     const settings = createSettingsXml({
         libraryName,
@@ -214,7 +216,27 @@ function prepareFiles(files, timestamp) {
     });
 }
 
-function createDatabase(files, timestamp, openDatabase, schemaSql) {
+function prepareSetlists(setlists, fileCount) {
+    if (!Array.isArray(setlists)) throw new TypeError("setlists must be an array");
+    return setlists.map((setlist, index) => {
+        if (!setlist || typeof setlist !== "object" || Array.isArray(setlist)) {
+            throw new TypeError(`setlists[${index}] must be an object`);
+        }
+        assertNonEmptyString(setlist.name, `setlists[${index}].name`);
+        assertMaxLength(setlist.name, 255, `setlists[${index}].name`);
+        if (!Array.isArray(setlist.fileIndexes)) {
+            throw new TypeError(`setlists[${index}].fileIndexes must be an array`);
+        }
+        for (const fileIndex of setlist.fileIndexes) {
+            if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || fileIndex >= fileCount) {
+                throw new RangeError(`setlists[${index}].fileIndexes contains an invalid file index`);
+            }
+        }
+        return { name: setlist.name, fileIndexes: [...setlist.fileIndexes] };
+    });
+}
+
+function createDatabase(files, setlists, timestamp, openDatabase, schemaSql) {
     const database = openDatabase();
     try {
         database.exec(schemaSql);
@@ -272,6 +294,22 @@ function createDatabase(files, timestamp, openDatabase, schemaSql) {
                 insertArtistSong.run(artistSongId++, artistId, file.id);
             }
         }
+
+        const insertSetlist = database.prepare(`
+            INSERT INTO Setlists (Id, Name, LastPage, LastIndex, SortBy, Ascending, DateCreated, LastModified)
+            VALUES (?, ?, 0, 0, 0, 1, ?, ?)
+        `);
+        const insertSetlistSong = database.prepare(`
+            INSERT INTO SetlistSong (Id, SetlistId, SongId) VALUES (?, ?, ?)
+        `);
+        let nextSetlistSongId = 1;
+        setlists.forEach((setlist, index) => {
+            const id = index + 1;
+            insertSetlist.run(id, setlist.name, timestamp, timestamp);
+            for (const fileIndex of setlist.fileIndexes) {
+                insertSetlistSong.run(nextSetlistSongId++, id, files[fileIndex].id);
+            }
+        });
 
         const check = database.prepare("PRAGMA quick_check").get();
         if (check.quick_check !== "ok") {

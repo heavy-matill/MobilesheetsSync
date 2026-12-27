@@ -65,6 +65,11 @@ and computes its size and MobileSheets hash automatically. It rejects
 unreadable or encrypted PDFs. `date` and `backupName` can optionally control
 the output filename; see [browser.d.ts](./browser.d.ts).
 
+Optional `setlists` reference the zero-based indexes of `files`, for example
+`setlists: [{ name: "Concert", fileIndexes: [1, 0, 1] }]`. Each file becomes a
+separate MobileSheets song. Indexes preserve the requested order and repeats;
+an index outside `files` is rejected. Empty setlists are allowed.
+
 ### Update an existing backup
 
 Use the existing backup as a template when synchronizing changed PDFs into
@@ -116,8 +121,8 @@ The container framing and schema are based on a MobileSheets 3.9.54 backup.
 An updated backup based on an existing library was successfully synchronized
 in the app for the supplied test library. Other versions and layouts are not
 guaranteed to work.
-The generated database contains new songs/files and optional artist links,
-but leaves annotations, setlists, audio, and other per-library data empty.
+The generated database contains new songs/files, optional artist links and
+setlists, but leaves annotations, audio, and other per-library data empty.
 Standalone new-library backup compatibility has not been verified inside
 MobileSheets; test with a disposable library before relying on it.
 

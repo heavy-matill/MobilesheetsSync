@@ -3,3 +3,4 @@ sync orig
 node_modules
 example/dist
 *.msb
+exampleFiles/**
