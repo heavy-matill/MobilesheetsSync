@@ -27,3 +27,7 @@ export interface MobileSheetsImportOptions {
 export declare function createMobileSheetsImport(
     options: MobileSheetsImportOptions
 ): Promise<MobileSheetsBackup>;
+
+export declare function createMobileSheetsImports(
+    options: MobileSheetsImportOptions
+): Promise<MobileSheetsBackup[]>;

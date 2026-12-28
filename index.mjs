@@ -1,2 +1,2 @@
 export { createMobileSheetsBackup } from "./nodeBackup.mjs";
-export { createMobileSheetsImport, createMobileSheetsSyncBackup } from "./browser.mjs";
+export { createMobileSheetsImport, createMobileSheetsImports, createMobileSheetsSyncBackup } from "./browser.mjs";

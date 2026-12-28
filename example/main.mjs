@@ -1,4 +1,4 @@
-import { createMobileSheetsBackup, createMobileSheetsImport, createMobileSheetsSyncBackup } from "mobilesheets-db-update/browser";
+import { createMobileSheetsBackup, createMobileSheetsImports, createMobileSheetsSyncBackup } from "mobilesheets-db-update/browser";
 import "./style.css";
 
 const fileInput = document.querySelector("#file-input");
@@ -13,10 +13,13 @@ const outputMode = document.querySelector("#output-mode");
 const backupOptions = document.querySelector("#backup-options");
 const importOptions = document.querySelector("#import-options");
 const setlistName = document.querySelector("#setlist-name");
+const setlistHeading = document.querySelector("#setlist-heading");
 const outputDescription = document.querySelector("#output-description");
 const metadataHint = document.querySelector("#metadata-hint");
 const status = document.querySelector("#status");
+const downloads = document.querySelector("#downloads");
 const files = [];
+let downloadUrls = [];
 let generating = false;
 
 function render() {
@@ -33,7 +36,8 @@ function render() {
     setlistName.disabled = generating || !isImport;
     backupOptions.hidden = isImport;
     importOptions.hidden = !isImport;
-    outputDescription.textContent = isImport ? "Creates an experimental .msf import package." : "Creates an .msb file on your device.";
+    setlistHeading.hidden = !isImport;
+    outputDescription.textContent = isImport ? "Creates one or two experimental .msf import packages." : "Creates an .msb file on your device.";
     createButton.textContent = isImport ? "Create import" : "Create backup";
     metadataHint.textContent = updatingBackup
         ? "PDF filenames must match the backup. Existing metadata is preserved."
@@ -57,6 +61,17 @@ function render() {
             cell.append(input);
             row.append(cell);
         }
+
+        const setlistCell = document.createElement("td");
+        setlistCell.hidden = !isImport;
+        const include = document.createElement("input");
+        include.type = "checkbox";
+        include.checked = entry.inSetlist;
+        include.disabled = generating;
+        include.setAttribute("aria-label", `Include ${entry.file.name} in setlist`);
+        include.addEventListener("change", () => { entry.inSetlist = include.checked; });
+        setlistCell.append(include);
+        row.append(setlistCell);
 
         const cell = document.createElement("td");
         const remove = document.createElement("button");
@@ -85,7 +100,7 @@ function addFiles(selection) {
         } else if (files.some((entry) => entry.file.name.toLocaleLowerCase("en-US") === file.name.toLocaleLowerCase("en-US"))) {
             errors.push(`${file.name}: already added.`);
         } else {
-            files.push({ file, title: file.name.replace(/\.pdf$/i, ""), artist: "", keywords: "" });
+            files.push({ file, title: file.name.replace(/\.pdf$/i, ""), artist: "", keywords: "", inSetlist: true });
         }
     }
     status.textContent = errors.join(" ");
@@ -118,6 +133,9 @@ createButton.addEventListener("click", async () => {
     generating = true;
     render();
     status.textContent = "Creating file…";
+    downloads.replaceChildren();
+    for (const url of downloadUrls) URL.revokeObjectURL(url);
+    downloadUrls = [];
     try {
         const selectedFiles = await Promise.all(files.map(async (entry) => ({
             name: entry.file.name,
@@ -125,31 +143,42 @@ createButton.addEventListener("click", async () => {
             lastModified: entry.file.lastModified,
             metadata: { title: entry.title, artist: entry.artist, keywords: entry.keywords },
         })));
-        const backup = outputMode.value === "import"
-            ? await createMobileSheetsImport({
+        const setlistIndexes = files.flatMap((entry, index) => entry.inSetlist ? [index] : []);
+        if (outputMode.value === "import" && setlistName.value.trim() && setlistIndexes.length === 0) {
+            throw new Error("Select at least one file for the named setlist.");
+        }
+        const outputs = outputMode.value === "import"
+            ? await createMobileSheetsImports({
                 importName: libraryName.value,
                 files: selectedFiles,
                 setlists: setlistName.value.trim()
-                    ? [{ name: setlistName.value.trim(), fileIndexes: selectedFiles.map((_, index) => index) }]
+                    ? [{ name: setlistName.value.trim(), fileIndexes: setlistIndexes }]
                     : [],
             })
             : sourceBackup.files.length
-            ? await createMobileSheetsSyncBackup({
+            ? [await createMobileSheetsSyncBackup({
                 sourceBackup: new Uint8Array(await sourceBackup.files[0].arrayBuffer()),
                 backupName: libraryName.value,
                 files: selectedFiles.map(({ name, data }) => ({ name, data })),
-            })
-            : await createMobileSheetsBackup({ libraryName: libraryName.value, files: selectedFiles });
-        const url = URL.createObjectURL(new Blob([backup.data], { type: backup.mimeType }));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = backup.fileName;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        status.textContent = `Created ${backup.fileName}.`;
+            })]
+            : [await createMobileSheetsBackup({ libraryName: libraryName.value, files: selectedFiles })];
+        for (const output of outputs) {
+            const url = URL.createObjectURL(new Blob([output.data], { type: output.mimeType }));
+            downloadUrls.push(url);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = output.fileName;
+            link.textContent = `Download ${output.fileName}`;
+            downloads.append(link);
+        }
+        if (outputs.length === 1) downloads.firstElementChild.click();
+        status.textContent = outputs.length === 1
+            ? `Created ${outputs[0].fileName}.`
+            : "Created two files. Download and import both into MobileSheets.";
     } catch (error) {
+        downloads.replaceChildren();
+        for (const url of downloadUrls) URL.revokeObjectURL(url);
+        downloadUrls = [];
         status.textContent = `Could not create file: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
         generating = false;

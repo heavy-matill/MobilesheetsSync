@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { PDFDocument } from "pdf-lib";
-import { createMobileSheetsBackup, createMobileSheetsImport, createMobileSheetsSyncBackup } from "../browser.mjs";
+import { createMobileSheetsBackup, createMobileSheetsImport, createMobileSheetsImports, createMobileSheetsSyncBackup } from "../browser.mjs";
+import { createMobileSheetsImports as createNodeImports } from "../index.mjs";
 import { calculateMobileSheetsFileHash } from "../createBackup.mjs";
 import schema from "../schema.mjs";
 
@@ -203,6 +204,70 @@ test("MSF import can contain songs without a setlist", async () => {
     assert.equal(bytes.readUInt32BE(28), 1);
     assert.ok(bytes.includes(Buffer.from(pdf)));
     assert.equal(bytes.indexOf(Buffer.from([0xff, 0xff, 0x01, 0x01])), -1);
+});
+
+test("MSF imports split unlisted songs from ordered setlists", async () => {
+    const pdfs = await Promise.all([makePdf(1), makePdf(2), makePdf(3)]);
+    const options = {
+        importName: "mixed",
+        date: new Date("2026-12-28T12:00:00Z"),
+        files: [
+            { name: "free.pdf", data: pdfs[0], metadata: { title: "Free", artist: "Free Artist", keywords: "free keyword" } },
+            { name: "first.pdf", data: pdfs[1], metadata: { title: "First" } },
+            { name: "second.pdf", data: pdfs[2], metadata: { title: "Second" } },
+        ],
+        setlists: [
+            { name: "Concert", fileIndexes: [2, 1] },
+            { name: "Encore", fileIndexes: [1] },
+        ],
+    };
+    const results = await createMobileSheetsImports(options);
+    assert.deepEqual(results.map(({ fileName }) => fileName), [
+        "mixed_2026-12-28-setlists.msf", "mixed_2026-12-28-songs.msf",
+    ]);
+    const [setlists, standalone] = results.map(({ data }) => Buffer.from(data));
+    assert.equal(setlists.readUInt32BE(24), 2);
+    assert.equal(standalone.readUInt32BE(24), 1);
+    assert.equal(standalone.readUInt32BE(28), 1);
+    assert.ok(setlists.indexOf(Buffer.from("Second")) < setlists.indexOf(Buffer.from("First")));
+    assert.ok(setlists.includes(Buffer.from("Concert")));
+    assert.ok(setlists.includes(Buffer.from("Encore")));
+    assert.ok(!setlists.includes(Buffer.from("Free Artist")));
+    assert.ok(standalone.includes(Buffer.from("Free Artist")));
+    assert.ok(standalone.includes(Buffer.from("free keyword")));
+    assert.ok(standalone.includes(Buffer.from(pdfs[0])));
+    assert.ok(!standalone.includes(Buffer.from(pdfs[1])));
+    assert.ok(setlists.includes(Buffer.from(pdfs[1])));
+    assert.ok(setlists.includes(Buffer.from(pdfs[2])));
+    assert.deepEqual((await createNodeImports(options)).map(({ data }) => data), results.map(({ data }) => data));
+
+    await assert.rejects(createMobileSheetsImports({
+        ...options,
+        files: [options.files[0], { ...options.files[1], name: "FREE.pdf" }],
+        setlists: [{ name: "Concert", fileIndexes: [1] }],
+    }), /Duplicate PDF filename/);
+    await assert.rejects(createMobileSheetsImports({
+        ...options, setlists: [{ name: "Concert", fileIndexes: [3] }],
+    }), /invalid file index/);
+    await assert.rejects(createMobileSheetsImports({
+        ...options,
+        files: [{ ...options.files[0], metadata: { title: "Free 🎵" } }, ...options.files.slice(1)],
+    }), /supplementary characters/);
+    await assert.rejects(createMobileSheetsImports({
+        ...options, setlists: [{ name: "Empty", fileIndexes: [] }],
+    }), /Empty setlists/);
+});
+
+test("MSF imports return one unchanged package when no split is needed", async () => {
+    const pdf = await makePdf(1);
+    const options = {
+        date: new Date("2026-12-28T12:00:00Z"),
+        files: [{ name: "score.pdf", data: pdf }],
+    };
+    for (const setlists of [[], [{ name: "Concert", fileIndexes: [0] }]]) {
+        const input = { ...options, setlists };
+        assert.deepEqual(await createMobileSheetsImports(input), [await createMobileSheetsImport(input)]);
+    }
 });
 
 test("sync backup replaces matching PDFs and preserves other songs and metadata", async () => {

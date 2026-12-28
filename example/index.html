@@ -27,7 +27,7 @@
           <input id="source-backup" type="file" accept=".msb">
         </div>
         <div id="import-options" hidden>
-          <label for="setlist-name">Setlist name (optional; all selected files in order)</label>
+          <label for="setlist-name">Setlist name (optional; checked files in order)</label>
           <input id="setlist-name" maxlength="255">
         </div>
         <label for="library-name">Library / output name</label>
@@ -46,7 +46,7 @@
         <div class="table-heading"><div><h3>Score details</h3><p id="metadata-hint">Edit metadata before creating your backup.</p></div><span id="file-count" class="count">0 files</span></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>FILE</th><th>TITLE</th><th>ARTIST</th><th>KEYWORDS</th><th><span class="sr-only">Remove</span></th></tr></thead>
+            <thead><tr><th>FILE</th><th>TITLE</th><th>ARTIST</th><th>KEYWORDS</th><th id="setlist-heading" hidden>SETLIST</th><th><span class="sr-only">Remove</span></th></tr></thead>
             <tbody id="file-rows"></tbody>
           </table>
           <p id="empty-state" class="empty">Your selected PDFs will appear here.</p>
@@ -58,6 +58,7 @@
         <button id="create" type="button" disabled>Create backup <span aria-hidden="true">↗</span></button>
       </div>
       <p id="status" role="status" aria-live="polite"></p>
+      <div id="downloads"></div>
       <p class="footnote">The .msf import format is experimental. A small import was tested in MobileSheets on Windows; test with your own disposable library and keep a separate backup.</p>
     </main>
     <script type="module" src="./main.mjs"></script>

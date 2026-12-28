@@ -30,13 +30,36 @@ Setlist indexes preserve order. Titles, artist and keywords are supported.
 PDF page counts are detected automatically. NUL and supplementary Unicode
 characters are currently rejected in package text.
 
+For songs that are only partly included in setlists, use the plural API:
+
+```js
+import { createMobileSheetsImports } from "mobilesheets-db-update/browser";
+
+const packages = await createMobileSheetsImports({
+    importName: "concert",
+    files: [
+        { name: "listed.pdf", data: listedPdfBytes, metadata: { title: "Listed" } },
+        { name: "standalone.pdf", data: standalonePdfBytes, metadata: { title: "Standalone" } },
+    ],
+    setlists: [{ name: "Concert", fileIndexes: [0] }],
+});
+```
+
+`packages` contains two MSF files in this case: one for the setlists and their
+songs, and one for the remaining songs. Download and import **both** files.
+When no split is needed it contains one file, identical to the single-file API.
+MobileSheets ignored a second section when tested with a combined MSF, so this
+API does not assume mixed sections are supported. Both generated files were
+imported into a Windows test library, with the standalone song left out of the
+setlist.
+
 **Experimental:** A two-song, two-setlist package was imported into a Windows
 MobileSheets test library; the song titles, artists and setlist membership and
 order were checked. A song shared between setlists prompted a conflict, where
 choosing the existing song without changes retained it in both lists. Other
 conflict behavior and app versions are not guaranteed. Test in a disposable
 library and retain a separate original backup. The example page offers an
-import mode with one optional setlist containing all selected files.
+import mode with one optional setlist and per-song membership checkboxes.
 
 ## Run the frontend example
 

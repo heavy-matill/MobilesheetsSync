@@ -2,7 +2,7 @@ import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import { PDFDocument } from "pdf-lib";
 import { createBackupWithDatabase } from "./createBackup.mjs";
 import { updateMobileSheetsBackup } from "./syncBackup.mjs";
-import { createImport } from "./createImport.mjs";
+import { createImport, createImports } from "./createImport.mjs";
 import schema from "./schema.mjs";
 
 let sqlitePromise;
@@ -69,4 +69,9 @@ export async function createMobileSheetsSyncBackup(options) {
 export async function createMobileSheetsImport(options) {
     const files = await preparePdfs(options?.files);
     return createImport({ ...options, files });
+}
+
+export async function createMobileSheetsImports(options) {
+    const files = await preparePdfs(options?.files);
+    return createImports({ ...options, files });
 }

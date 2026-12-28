@@ -75,7 +75,32 @@ function song(file, includePdf) {
     return chunks;
 }
 
-export function createImport({ files, setlists = [], date = new Date(), importName = "mobilesheets_import" } = {}) {
+function serializeImport(files, setlists) {
+    const chunks = [header];
+    if (setlists.length === 0) {
+        chunks.push(number(1, 4), number(files.length, 4));
+        for (const file of files) chunks.push(...song(file, true));
+    } else {
+        const included = new Set();
+        chunks.push(number(2, 4), number(setlists.length, 4));
+        for (const setlist of setlists) {
+            chunks.push(
+                marker(0x0101), ...string(setlist.name), number(setlist.fileIndexes.length, 4),
+                new Uint8Array(12), marker(0x0102), new Uint8Array(setlist.fileIndexes.length),
+                marker(0x0103)
+            );
+            for (const index of setlist.fileIndexes) {
+                chunks.push(...song(files[index], !included.has(index)));
+                included.add(index);
+            }
+            chunks.push(marker(0x0119));
+        }
+    }
+    chunks.push(marker(0x5000));
+    return concat(chunks);
+}
+
+function prepareImports({ files, setlists = [], date = new Date(), importName = "mobilesheets_import" } = {}, split = false) {
     const fileName = makeBackupFileName(importName, date).replace(/\.msb$/, ".msf");
     if (!Array.isArray(files) || files.length === 0) throw new TypeError("files must be a non-empty array");
     const preparedFiles = prepareFiles(files, date.getTime());
@@ -84,37 +109,35 @@ export function createImport({ files, setlists = [], date = new Date(), importNa
         if (file.pageCount > 65535) throw new RangeError("PDF page count exceeds the MSF limit");
     }
 
-    const chunks = [header];
-    if (preparedSetlists.length === 0) {
-        chunks.push(number(1, 4), number(preparedFiles.length, 4));
-        for (const file of preparedFiles) chunks.push(...song(file, true));
-    } else {
-        const used = new Set(preparedSetlists.flatMap((setlist) => setlist.fileIndexes));
-        if (used.size !== preparedFiles.length) {
-            throw new Error("Every file must be included in a setlist when creating a setlist import");
-        }
-        if (preparedSetlists.some((setlist) => setlist.fileIndexes.length === 0)) {
-            throw new Error("Empty setlists are not supported in MSF imports");
-        }
-        const names = new Set();
-        const included = new Set();
-        chunks.push(number(2, 4), number(preparedSetlists.length, 4));
-        for (const setlist of preparedSetlists) {
-            const key = setlist.name.normalize("NFC").toLocaleLowerCase("en-US");
-            if (names.has(key)) throw new Error(`Duplicate setlist name: ${setlist.name}`);
-            names.add(key);
-            chunks.push(
-                marker(0x0101), ...string(setlist.name), number(setlist.fileIndexes.length, 4),
-                new Uint8Array(12), marker(0x0102), new Uint8Array(setlist.fileIndexes.length),
-                marker(0x0103)
-            );
-            for (const index of setlist.fileIndexes) {
-                chunks.push(...song(preparedFiles[index], !included.has(index)));
-                included.add(index);
-            }
-            chunks.push(marker(0x0119));
-        }
+    const used = new Set(preparedSetlists.flatMap((setlist) => setlist.fileIndexes));
+    if (preparedSetlists.length && used.size !== preparedFiles.length && !split) {
+        throw new Error("Every file must be included in a setlist when creating a setlist import; use createMobileSheetsImports for mixed songs");
     }
-    chunks.push(marker(0x5000));
-    return { fileName, mimeType: "application/octet-stream", data: concat(chunks) };
+    if (preparedSetlists.some((setlist) => setlist.fileIndexes.length === 0)) {
+        throw new Error("Empty setlists are not supported in MSF imports");
+    }
+    const names = new Set();
+    for (const setlist of preparedSetlists) {
+        const key = setlist.name.normalize("NFC").toLocaleLowerCase("en-US");
+        if (names.has(key)) throw new Error(`Duplicate setlist name: ${setlist.name}`);
+        names.add(key);
+    }
+
+    const result = (name, data) => ({ fileName: name, mimeType: "application/octet-stream", data });
+    const unlisted = preparedFiles.filter((_, index) => !used.has(index));
+    if (preparedSetlists.length && unlisted.length) {
+        return [
+            result(fileName.replace(/\.msf$/, "-setlists.msf"), serializeImport(preparedFiles, preparedSetlists)),
+            result(fileName.replace(/\.msf$/, "-songs.msf"), serializeImport(unlisted, [])),
+        ];
+    }
+    return [result(fileName, serializeImport(preparedFiles, preparedSetlists))];
+}
+
+export function createImport(options) {
+    return prepareImports(options)[0];
+}
+
+export function createImports(options) {
+    return prepareImports(options, true);
 }
