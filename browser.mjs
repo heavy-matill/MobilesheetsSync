@@ -1,4 +1,3 @@
-import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import { PDFDocument } from "pdf-lib";
 import { createBackupWithDatabase } from "./createBackup.mjs";
 import { updateMobileSheetsBackup } from "./syncBackup.mjs";
@@ -27,10 +26,12 @@ async function preparePdfs(files) {
 
 function getSqlite() {
     if (!sqlitePromise) {
-        sqlitePromise = initSqlJs().catch((error) => {
-            sqlitePromise = undefined;
-            throw error;
-        });
+        sqlitePromise = import("sql.js/dist/sql-wasm-inline.js")
+            .then(({ default: initSqlJs }) => initSqlJs())
+            .catch((error) => {
+                sqlitePromise = undefined;
+                throw error;
+            });
     }
     return sqlitePromise;
 }

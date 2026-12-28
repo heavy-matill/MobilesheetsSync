@@ -1,12 +1,41 @@
+export interface MobileSheetsMetadata {
+    title?: string;
+    artist?: string;
+    artists?: string[];
+    albums?: string[];
+    genres?: string[];
+    composers?: string[];
+    sourceTypes?: string[];
+    customGroups?: string[];
+    keys?: string[];
+    signatures?: string[];
+    years?: string[];
+    collections?: string[];
+    sortTitle?: string;
+    keywords?: string;
+    custom?: string;
+    custom2?: string;
+    difficulty?: number;
+    duration?: number;
+    rating?: number;
+    tempos?: number[];
+}
+
+export interface MobileSheetsAudioFile {
+    name: string;
+    data: Uint8Array;
+    durationMs: number;
+    lastModified?: number;
+}
+
 export interface MobileSheetsBackupFile {
     name: string;
     data: Uint8Array;
     lastModified?: number;
-    metadata?: {
-        title?: string;
-        artist?: string;
-        keywords?: string;
-    };
+    pageCount?: number;
+    pages?: string;
+    audioFiles?: MobileSheetsAudioFile[];
+    metadata?: MobileSheetsMetadata;
 }
 
 export interface MobileSheetsBackupOptions {

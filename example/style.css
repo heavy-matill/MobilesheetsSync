@@ -36,6 +36,14 @@ td { padding: 10px 6px; border-bottom: 1px solid #eef1ed; }
 td input { width: 100%; min-width: 120px; font-size: 12px; }
 td input[type="checkbox"] { width: auto; min-width: 0; }
 .file-name { max-width: 215px; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
+.file-name details { margin-top: 10px; font-weight: 400; }
+.file-name summary { color: #376d5d; cursor: pointer; }
+.file-name details p { margin: 8px 0; color: #71837c; }
+.file-name details label { display: block; margin-top: 8px; }
+.file-name details input { display: block; margin-top: 3px; }
+.file-name details input[type="file"] { width: 100%; }
+.file-name details span { display: block; overflow-wrap: anywhere; }
+.duplicate { margin-top: 6px; padding: 0; border: 0; background: none; color: #376d5d; text-align: left; font-size: 11px; }
 .empty { padding: 24px; text-align: center; color: #9aa8a2; font-size: 13px; }
 button { font: inherit; cursor: pointer; }
 .remove { border: 0; background: transparent; color: #9dada6; font-size: 22px; }

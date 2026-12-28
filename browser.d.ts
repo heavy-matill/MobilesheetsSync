@@ -1,6 +1,9 @@
 import type { MobileSheetsBackup, MobileSheetsBackupOptions } from "./index.js";
 
-export type { MobileSheetsBackup, MobileSheetsBackupFile, MobileSheetsBackupOptions } from "./index.js";
+export type {
+    MobileSheetsAudioFile, MobileSheetsBackup, MobileSheetsBackupFile,
+    MobileSheetsBackupOptions, MobileSheetsMetadata,
+} from "./index.js";
 
 export declare function createMobileSheetsBackup(
     options: MobileSheetsBackupOptions

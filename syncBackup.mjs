@@ -79,11 +79,12 @@ function parseBackup(bytes) {
             throw new Error("Unsupported MobileSheets file record");
         }
         const songId = read64();
-        let payload;
-        if (!matches(bytes, cursor, marker) && !matches(bytes, cursor, endMarker)) {
-            payload = take(read64());
+        const payloads = [];
+        while (!matches(bytes, cursor, marker) && !matches(bytes, cursor, endMarker)) {
+            payloads.push(take(read64()));
         }
-        records.push({ songId, payload, raw: bytes.subarray(start, cursor) });
+        records.push({ songId, payload: payloads[0], additionalPayloads: payloads.slice(1),
+            raw: bytes.subarray(start, cursor) });
     }
     if (cursor !== bytes.length) throw new Error("Unexpected data after MobileSheets backup");
     return { prefix: bytes.subarray(0, databaseLengthOffset), database, records };
@@ -192,6 +193,9 @@ export function updateMobileSheetsBackup({ sourceBackup, files, date = new Date(
             const replacement = replacements.get(record.songId);
             if (replacement) {
                 chunks.push(marker, uint64(record.songId), uint64(replacement.length), replacement);
+                for (const payload of record.additionalPayloads) {
+                    chunks.push(uint64(payload.length), payload);
+                }
             } else {
                 chunks.push(record.raw);
             }

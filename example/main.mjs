@@ -21,6 +21,47 @@ const downloads = document.querySelector("#downloads");
 const files = [];
 let downloadUrls = [];
 let generating = false;
+const listFields = [
+    ["albums", "Albums"], ["genres", "Genres"], ["composers", "Composers"],
+    ["sourceTypes", "Source types"], ["customGroups", "Custom groups"],
+    ["keys", "Keys"], ["signatures", "Signatures"], ["years", "Years"],
+    ["collections", "Collections"],
+];
+const detailFields = [
+    ...listFields, ["sortTitle", "Sort title"], ["custom", "Custom"], ["custom2", "Custom 2"],
+    ["difficulty", "Difficulty"], ["duration", "Duration (seconds)"], ["rating", "Rating (0–5)"],
+    ["tempos", "Tempos"], ["pages", "PDF pages (e.g. 1-3,5)"],
+];
+
+function makeEntry(file) {
+    return { file, title: file.name.replace(/\.pdf$/i, ""), artist: "", keywords: "",
+        inSetlist: true, details: {}, audioFiles: [] };
+}
+
+function list(value) {
+    return value.trim() ? value.split("|").map((part) => part.trim()) : [];
+}
+
+function audioDuration(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const audio = new Audio();
+        const finish = (error) => {
+            URL.revokeObjectURL(url);
+            if (error) reject(error);
+            else resolve(Math.round(audio.duration * 1000));
+        };
+        audio.addEventListener("loadedmetadata", () => {
+            if (!Number.isFinite(audio.duration) || audio.duration <= 0) {
+                finish(new Error(`Could not determine audio duration: ${file.name}`));
+            } else {
+                finish();
+            }
+        }, { once: true });
+        audio.addEventListener("error", () => finish(new Error(`Could not read audio: ${file.name}`)), { once: true });
+        audio.src = url;
+    });
+}
 
 function render() {
     const isImport = outputMode.value === "import";
@@ -47,10 +88,57 @@ function render() {
         const row = document.createElement("tr");
         const name = document.createElement("td");
         name.className = "file-name";
-        name.textContent = entry.file.name;
+        const filename = document.createElement("div");
+        filename.textContent = entry.file.name;
+        name.append(filename);
+        const duplicate = document.createElement("button");
+        duplicate.type = "button";
+        duplicate.className = "duplicate";
+        duplicate.textContent = "Add another song from this PDF";
+        duplicate.disabled = generating || updatingBackup;
+        duplicate.addEventListener("click", () => {
+            files.splice(files.indexOf(entry) + 1, 0, makeEntry(entry.file));
+            render();
+        });
+        name.append(duplicate);
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "More metadata & media";
+        details.append(summary);
+        const hint = document.createElement("p");
+        hint.textContent = "Separate lists with |.";
+        details.append(hint);
+        for (const [field, label] of detailFields) {
+            const wrapper = document.createElement("label");
+            wrapper.textContent = label;
+            const input = document.createElement("input");
+            input.value = entry.details[field] ?? "";
+            input.disabled = generating || updatingBackup;
+            input.setAttribute("aria-label", `${label} for ${entry.file.name}`);
+            input.addEventListener("input", () => { entry.details[field] = input.value; });
+            wrapper.append(input);
+            details.append(wrapper);
+        }
+        const audioLabel = document.createElement("label");
+        audioLabel.textContent = "Audio files";
+        const audioInput = document.createElement("input");
+        audioInput.type = "file";
+        audioInput.accept = "audio/*";
+        audioInput.multiple = true;
+        audioInput.disabled = generating || updatingBackup;
+        audioInput.setAttribute("aria-label", `Audio files for ${entry.file.name}`);
+        const audioNames = document.createElement("span");
+        audioNames.textContent = entry.audioFiles.map((file) => file.name).join(", ");
+        audioInput.addEventListener("change", () => {
+            entry.audioFiles = Array.from(audioInput.files);
+            audioNames.textContent = entry.audioFiles.map((file) => file.name).join(", ");
+        });
+        audioLabel.append(audioInput, audioNames);
+        details.append(audioLabel);
+        name.append(details);
         row.append(name);
 
-        for (const [field, label] of [["title", "Title"], ["artist", "Artist"], ["keywords", "Keywords"]]) {
+        for (const [field, label] of [["title", "Title"], ["artist", "Artists (separate with |)"], ["keywords", "Keywords"]]) {
             const cell = document.createElement("td");
             const input = document.createElement("input");
             input.value = entry[field];
@@ -100,7 +188,7 @@ function addFiles(selection) {
         } else if (files.some((entry) => entry.file.name.toLocaleLowerCase("en-US") === file.name.toLocaleLowerCase("en-US"))) {
             errors.push(`${file.name}: already added.`);
         } else {
-            files.push({ file, title: file.name.replace(/\.pdf$/i, ""), artist: "", keywords: "", inSetlist: true });
+            files.push(makeEntry(file));
         }
     }
     status.textContent = errors.join(" ");
@@ -137,12 +225,33 @@ createButton.addEventListener("click", async () => {
     for (const url of downloadUrls) URL.revokeObjectURL(url);
     downloadUrls = [];
     try {
-        const selectedFiles = await Promise.all(files.map(async (entry) => ({
-            name: entry.file.name,
-            data: new Uint8Array(await entry.file.arrayBuffer()),
-            lastModified: entry.file.lastModified,
-            metadata: { title: entry.title, artist: entry.artist, keywords: entry.keywords },
-        })));
+        const updatingBackup = outputMode.value !== "import" && sourceBackup.files.length > 0;
+        const selectedFiles = await Promise.all(files.map(async (entry) => {
+            const file = {
+                name: entry.file.name,
+                data: new Uint8Array(await entry.file.arrayBuffer()),
+                lastModified: entry.file.lastModified,
+            };
+            if (updatingBackup) return file;
+            const metadata = { title: entry.title, artists: list(entry.artist), keywords: entry.keywords };
+            for (const [field] of listFields) metadata[field] = list(entry.details[field] ?? "");
+            for (const field of ["sortTitle", "custom", "custom2"]) metadata[field] = entry.details[field] ?? "";
+            for (const field of ["difficulty", "duration", "rating"]) {
+                if (entry.details[field]?.trim()) metadata[field] = Number(entry.details[field]);
+            }
+            metadata.tempos = list(entry.details.tempos ?? "").map(Number);
+            return {
+                ...file,
+                metadata,
+                ...(entry.details.pages?.trim() ? { pages: entry.details.pages.trim() } : {}),
+                audioFiles: await Promise.all(entry.audioFiles.map(async (audio) => ({
+                    name: audio.name,
+                    data: new Uint8Array(await audio.arrayBuffer()),
+                    durationMs: await audioDuration(audio),
+                    lastModified: audio.lastModified,
+                }))),
+            };
+        }));
         const setlistIndexes = files.flatMap((entry, index) => entry.inSetlist ? [index] : []);
         if (outputMode.value === "import" && setlistName.value.trim() && setlistIndexes.length === 0) {
             throw new Error("Select at least one file for the named setlist.");

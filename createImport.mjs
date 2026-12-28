@@ -39,18 +39,26 @@ function concat(chunks) {
     return result;
 }
 
-function song(file, includePdf) {
+function strings(values) {
+    return [number(values.length, 4), ...values.flatMap(string)];
+}
+
+function song(file, included) {
     const chunks = [
-        marker(0x0120), ...string(file.title), new Uint8Array(12),
-        number(file.artist ? 1 : 0, 2),
-        ...(file.artist ? string(file.artist) : []),
-        new Uint8Array(8), ...string(file.keywords), new Uint8Array(44),
-        number(file.pageCount, 4), number(0, 4),
+        marker(0x0120), ...string(file.title), number(0, 4), ...string(file.sortTitle),
+        ...strings(file.albums), ...strings(file.artists), ...strings(file.genres),
+        ...strings(file.sourceTypes), ...string(file.keywords), ...string(file.custom),
+        ...string(file.custom2), ...strings(file.customGroups), ...strings(file.composers),
+        number(file.difficulty, 4), ...strings(file.keys), ...strings(file.signatures),
+        ...strings(file.years), number(file.duration, 4), number(file.rating, 4),
+        number(file.tempos.length, 4), ...file.tempos.map((tempo) => number(tempo, 4)),
+        ...strings(file.collections),
+        number(file.selectedPageCount, 4), number(0, 4),
         Uint8Array.of(0x3f, 0x80, 0, 0, 0), number(file.id, 4),
-        new Uint8Array(34), number(file.pageCount, 4),
+        new Uint8Array(34), number(file.selectedPageCount, 4),
     ];
 
-    for (let page = 0; page < file.pageCount; page += 1) {
+    for (let page = 0; page < file.selectedPageCount; page += 1) {
         chunks.push(
             marker(0x0121), number(page, 4), number(page, 4),
             Uint8Array.of(0x42, 0xc8, 0, 0), new Uint8Array(8),
@@ -60,28 +68,44 @@ function song(file, includePdf) {
             Uint8Array.of(1), number(0, 4), marker(0x0189), marker(0x0139)
         );
     }
+    if (file.audioFiles.length) {
+        chunks.push(marker(0x0140), number(file.audioFiles.length, 4));
+        for (const audio of file.audioFiles) {
+            chunks.push(
+                ...string(audio.name), number(0, 4), number(audio.durationMs, 4),
+                new Uint8Array(8).fill(0xff), Uint8Array.of(0), number(audio.durationMs, 4),
+                Uint8Array.of(0x3f, 0x40, 0, 0), ...string(""), number(audio.fileHash >>> 0, 4),
+                ...string(audio.name), number(0, 4), Uint8Array.of(0x3f, 0x80, 0, 0),
+                number(audio.data.length, 8), ...string(audio.name)
+            );
+            if (!included.has(audio.name)) chunks.push(audio.data);
+            included.add(audio.name);
+        }
+        chunks.push(marker(0x0144));
+    }
     chunks.push(
         marker(0x0154), number(2, 4), new Uint8Array(18), Uint8Array.of(1, 0),
         marker(0x0157), marker(0x0170),
         number(0, 4), number(8000, 4), number(3, 4), number(1000, 4),
         number(20, 4), Uint8Array.of(0), number(2000, 4), marker(0x0179),
-        marker(0x0501), number(1, 4), number(1, 4), ...string(`1-${file.pageCount}`),
+        marker(0x0501), number(1, 4), number(1, 4), ...string(file.pageOrder),
         ...string(file.name), number(0, 4), number(file.pageCount, 2),
         number(file.fileHash >>> 0, 4), new Uint8Array(8).fill(0xff),
         number(file.data.length, 8), ...string(file.name)
     );
-    if (includePdf) chunks.push(file.data);
+    if (!included.has(file.name)) chunks.push(file.data);
+    included.add(file.name);
     chunks.push(marker(0x0529), marker(0x0999));
     return chunks;
 }
 
 function serializeImport(files, setlists) {
     const chunks = [header];
+    const included = new Set();
     if (setlists.length === 0) {
         chunks.push(number(1, 4), number(files.length, 4));
-        for (const file of files) chunks.push(...song(file, true));
+        for (const file of files) chunks.push(...song(file, included));
     } else {
-        const included = new Set();
         chunks.push(number(2, 4), number(setlists.length, 4));
         for (const setlist of setlists) {
             chunks.push(
@@ -90,8 +114,7 @@ function serializeImport(files, setlists) {
                 marker(0x0103)
             );
             for (const index of setlist.fileIndexes) {
-                chunks.push(...song(files[index], !included.has(index)));
-                included.add(index);
+                chunks.push(...song(files[index], included));
             }
             chunks.push(marker(0x0119));
         }

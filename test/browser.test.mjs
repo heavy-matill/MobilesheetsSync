@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { PDFDocument } from "pdf-lib";
+import { build } from "vite";
 import { createMobileSheetsBackup, createMobileSheetsImport, createMobileSheetsImports, createMobileSheetsSyncBackup } from "../browser.mjs";
 import { createMobileSheetsImports as createNodeImports } from "../index.mjs";
 import { calculateMobileSheetsFileHash } from "../createBackup.mjs";
@@ -24,7 +27,7 @@ function extractDatabase(bytes) {
     return buffer.subarray(cursor + 8, cursor + 8 + Number(buffer.readBigUInt64BE(cursor)));
 }
 
-function extractRecords(bytes) {
+function extractRecords(bytes, audioCounts = new Map()) {
     const buffer = Buffer.from(bytes);
     let cursor = 10 + buffer.readUInt16BE(8);
     for (let i = 0; i < 4; i += 1) cursor += 8 + Number(buffer.readBigUInt64BE(cursor));
@@ -38,10 +41,212 @@ function extractRecords(bytes) {
         cursor += 24;
         records.set(id, buffer.subarray(cursor, cursor + size));
         cursor += size;
+        for (let i = 0; i < (audioCounts.get(id) ?? 0); i += 1) {
+            const audioSize = Number(buffer.readBigUInt64BE(cursor));
+            cursor += 8 + audioSize;
+        }
     }
     assert.equal(cursor + 8, buffer.length);
     return records;
 }
+
+function readSongMetadata(buffer, offset) {
+    let cursor = offset + 4;
+    const number = () => {
+        const value = buffer.readUInt32BE(cursor);
+        cursor += 4;
+        return value;
+    };
+    const string = () => {
+        const length = buffer.readUInt16BE(cursor);
+        cursor += 2;
+        const value = buffer.toString("utf8", cursor, cursor + length);
+        cursor += length;
+        return value;
+    };
+    const strings = () => Array.from({ length: number() }, string);
+    const title = string();
+    assert.equal(number(), 0);
+    const sortTitle = string();
+    const albums = strings();
+    const artists = strings();
+    const genres = strings();
+    const sourceTypes = strings();
+    const keywords = string();
+    const custom = string();
+    const custom2 = string();
+    const customGroups = strings();
+    const composers = strings();
+    const difficulty = number();
+    const keys = strings();
+    const signatures = strings();
+    const years = strings();
+    const duration = number();
+    const rating = number();
+    const tempos = Array.from({ length: number() }, number);
+    const collections = strings();
+    const pageCount = number();
+    return { title, sortTitle, albums, artists, genres, sourceTypes, keywords, custom, custom2,
+        customGroups, composers, difficulty, keys, signatures, years, duration, rating, tempos, collections, pageCount };
+}
+
+test("browser builds exclude SQLite from MSF imports and load it lazily for backups", async () => {
+    const browserEntry = fileURLToPath(new URL("../browser.mjs", import.meta.url));
+    for (const includeBackup of [false, true]) {
+        const source = includeBackup
+            ? "import { createMobileSheetsImport, createMobileSheetsBackup } from 'package-entry'; globalThis.api = [createMobileSheetsImport, createMobileSheetsBackup];"
+            : "import { createMobileSheetsImport } from 'package-entry'; globalThis.api = createMobileSheetsImport;";
+        const result = await build({
+            configFile: false,
+            logLevel: "silent",
+            plugins: [{
+                name: "bundle-test",
+                resolveId(id) {
+                    if (id === "test-entry") return "\0test-entry";
+                    if (id === "package-entry") return browserEntry;
+                },
+                load(id) {
+                    if (id === "\0test-entry") return source;
+                },
+            }],
+            build: { write: false, minify: "esbuild", rollupOptions: { input: "test-entry" } },
+        });
+        const outputs = (Array.isArray(result) ? result.flatMap((item) => item.output) : result.output)
+            .filter((item) => item.type === "chunk");
+        const entry = outputs.find((item) => item.isEntry);
+        const sqlite = outputs.find((item) => item.moduleIds.some((id) => id.includes("sql-wasm-inline")));
+        assert.ok(entry);
+        assert.ok(gzipSync(entry.code).length < 220 * 1024, "initial browser bundle exceeds 220 KiB gzipped");
+        if (includeBackup) {
+            assert.ok(sqlite && sqlite !== entry);
+            assert.ok(entry.dynamicImports.includes(sqlite.fileName));
+        } else {
+            assert.equal(sqlite, undefined);
+        }
+    }
+});
+
+test("metadata, selected pages and shared audio are encoded in backups and imports", async () => {
+    const pdf = await makePdf(5);
+    const audio = { name: "track.wav", data: Buffer.from("RIFF synthetic audio WAVE"), durationMs: 1250 };
+    const metadata = {
+        title: "First", sortTitle: "Sort", artists: ["Artist A", "Artist B"], albums: ["Album"],
+        genres: ["Genre"], sourceTypes: ["Source"], keywords: "Keywords", custom: "Custom",
+        custom2: "Custom2", customGroups: ["Group"], composers: ["Composer"], difficulty: 8,
+        keys: ["C"], signatures: ["4/4"], years: ["2022"], duration: 3723, rating: 4,
+        tempos: [123, 147], collections: ["Collection"],
+    };
+    const files = [
+        { name: "shared.pdf", data: pdf, pages: "2-3,5", audioFiles: [audio], metadata },
+        { name: "shared.pdf", data: pdf, pages: "1", audioFiles: [audio],
+            metadata: { title: "Second", artists: ["Artist A"], genres: ["Genre"] } },
+    ];
+    const backup = await createMobileSheetsBackup({ libraryName: "test", files });
+    const db = new DatabaseSync(":memory:");
+    try {
+        db.deserialize(extractDatabase(backup.data));
+        assert.deepEqual({ ...db.prepare("SELECT Title, SortTitle, Difficulty, Duration, Stars, Keywords, Custom, Custom2 FROM Songs WHERE Id = 1").get() },
+            { Title: "First", SortTitle: "Sort", Difficulty: 7, Duration: 3723, Stars: 4,
+                Keywords: "Keywords", Custom: "Custom", Custom2: "Custom2" });
+        for (const [table, column, expected] of [
+            ["Artists", "Name", ["Artist A", "Artist B"]], ["Books", "Title", ["Album"]],
+            ["Genres", "Type", ["Genre"]], ["SourceType", "Type", ["Source"]],
+            ["CustomGroup", "Name", ["Group"]], ["Composer", "Name", ["Composer"]],
+            ["Key", "Name", ["C"]], ["Signature", "Name", ["4/4"]],
+            ["Years", "Name", ["2022"]], ["Collections", "Name", ["Collection"]],
+        ]) {
+            assert.deepEqual(db.prepare(`SELECT "${column}" AS value FROM "${table}" ORDER BY Id`).all().map((row) => row.value), expected);
+        }
+        for (const table of ["BookSongs", "SourceTypeSongs", "CustomGroupSongs", "ComposerSongs",
+            "KeySongs", "SignatureSongs", "YearsSongs", "CollectionSong"]) {
+            assert.equal(db.prepare(`SELECT COUNT(*) AS count FROM "${table}" WHERE SongId = 1`).get().count, 1);
+        }
+        assert.equal(db.prepare("SELECT COUNT(*) AS count FROM ArtistsSongs WHERE ArtistId = 1").get().count, 2);
+        assert.equal(db.prepare("SELECT COUNT(*) AS count FROM GenresSongs WHERE GenreId = 1").get().count, 2);
+        assert.deepEqual(db.prepare("SELECT Tempo, TempoIndex FROM Tempos ORDER BY TempoIndex").all().map((row) => ({ ...row })),
+            [{ Tempo: 123, TempoIndex: 0 }, { Tempo: 147, TempoIndex: 1 }]);
+        assert.deepEqual(db.prepare("SELECT PageOrder FROM Files ORDER BY Id").all().map((row) => row.PageOrder), ["2-3,5", "1"]);
+        assert.deepEqual(db.prepare("SELECT Title, FullDuration, EndPos FROM AudioFiles ORDER BY Id").all().map((row) => ({ ...row })),
+            [{ Title: "track.wav", FullDuration: 1250, EndPos: 1250 }, { Title: "track.wav", FullDuration: 1250, EndPos: 1250 }]);
+    } finally {
+        db.close();
+    }
+    const backupBytes = Buffer.from(backup.data);
+    assert.notEqual(backupBytes.indexOf(audio.data), -1);
+    assert.equal(backupBytes.indexOf(audio.data, backupBytes.indexOf(audio.data) + 1), -1);
+    const records = extractRecords(backup.data, new Map([[1, 1], [2, 1]]));
+    assert.deepEqual(records.get(1), Buffer.from(pdf));
+    assert.equal(records.get(2).length, 0);
+
+    const imports = await createMobileSheetsImports({ files, setlists: [{ name: "Concert", fileIndexes: [0] }] });
+    assert.equal(imports.length, 2);
+    const setlistBytes = Buffer.from(imports[0].data);
+    const songOffset = setlistBytes.indexOf(Buffer.from([0xff, 0xff, 0x01, 0x20]));
+    assert.deepEqual(readSongMetadata(setlistBytes, songOffset), { ...metadata, difficulty: 7, pageCount: 3 });
+    assert.ok(setlistBytes.includes(Buffer.from("2-3,5")));
+    assert.ok(setlistBytes.includes(audio.data));
+    assert.ok(Buffer.from(imports[1].data).includes(audio.data));
+});
+
+test("setlist imports embed shared PDF and audio only once", async () => {
+    const pdf = await makePdf(2);
+    const audio = Buffer.from("RIFF repeated audio WAVE");
+    const result = await createMobileSheetsImport({
+        files: [
+            { name: "shared.pdf", data: pdf, pages: "1",
+                audioFiles: [{ name: "track.wav", data: audio, durationMs: 1000 }] },
+            { name: "shared.pdf", data: pdf, pages: "2",
+                audioFiles: [{ name: "track.wav", data: audio, durationMs: 1000 }] },
+        ],
+        setlists: [{ name: "One", fileIndexes: [0, 1] }, { name: "Two", fileIndexes: [0] }],
+    });
+    const bytes = Buffer.from(result.data);
+    for (const payload of [Buffer.from(pdf), audio]) {
+        const first = bytes.indexOf(payload);
+        assert.notEqual(first, -1);
+        assert.equal(bytes.indexOf(payload, first + 1), -1);
+    }
+});
+
+test("metadata and media validation rejects ambiguous or invalid inputs", async () => {
+    const pdf = await makePdf(2);
+    const file = { name: "score.pdf", data: pdf };
+    for (const invalid of [
+        { metadata: { artist: "A", artists: ["B"] } },
+        { metadata: { composers: ["A", "A"] } },
+        { metadata: { rating: 6 } },
+        { metadata: { tempos: [0] } },
+        { metadata: { unknown: "value" } },
+        { pages: "2-1" }, { pages: "1,3" }, { pages: "1,,2" },
+        { audioFiles: [{ name: "track.wav", data: Uint8Array.of(1) }] },
+    ]) {
+        await assert.rejects(createMobileSheetsImport({ files: [{ ...file, ...invalid }] }));
+    }
+    await assert.rejects(createMobileSheetsImport({ files: [file, { ...file, data: await makePdf(3) }] }),
+        /Duplicate PDF filename/);
+});
+
+test("sync preserves audio payloads when replacing a PDF", async () => {
+    const original = await makePdf(2);
+    const replacement = await makePdf(3);
+    const audio = Buffer.from("RIFF synthetic audio WAVE");
+    const backup = await createMobileSheetsBackup({
+        libraryName: "test",
+        files: [{ name: "score.pdf", data: original, audioFiles: [{ name: "track.wav", data: audio, durationMs: 1000 }] }],
+    });
+    const updated = await createMobileSheetsSyncBackup({
+        sourceBackup: backup.data, files: [{ name: "score.pdf", data: replacement }],
+    });
+    assert.deepEqual(extractRecords(updated.data, new Map([[1, 1]])).get(1), Buffer.from(replacement));
+    assert.ok(Buffer.from(updated.data).includes(audio));
+    const db = new DatabaseSync(":memory:");
+    try {
+        db.deserialize(extractDatabase(updated.data));
+        assert.equal(db.prepare("SELECT FullDuration FROM AudioFiles").get().FullDuration, 1000);
+    } finally {
+        db.close();
+    }
+});
 
 test("browser backup includes PDF pages and metadata in a valid database", async () => {
     const pdf = await makePdf(3);

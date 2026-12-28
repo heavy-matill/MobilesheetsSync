@@ -26,9 +26,9 @@ Download `result.data` using the same approach shown below. In MobileSheets,
 use **Import > Local File** rather than restoring a backup. Omit `setlists`
 to package songs without a setlist. If setlists are supplied, every file must
 belong to at least one; empty setlists and duplicate setlist names are rejected.
-Setlist indexes preserve order. Titles, artist and keywords are supported.
-PDF page counts are detected automatically. NUL and supplementary Unicode
-characters are currently rejected in package text.
+Setlist indexes preserve order. Metadata, selected PDF pages and audio files
+are supported as described below. PDF page counts are detected automatically.
+NUL and supplementary Unicode characters are currently rejected in package text.
 
 For songs that are only partly included in setlists, use the plural API:
 
@@ -68,8 +68,12 @@ npm install
 npm run example
 ```
 
-Open the address printed by Vite, drop or select PDFs, edit their metadata,
-and choose **Create backup**. To update an existing library for synchronization,
+Open the address printed by Vite, drop or select PDFs, edit their metadata
+and optionally expand **More metadata & media** to select PDF pages and audio.
+Use **Add another song from this PDF** to create separate songs from different
+page ranges. Audio duration is read by the browser, which must support the
+selected audio format. Choose **Create backup** or **Create import**.
+To update an existing library for synchronization,
 also select a recent MobileSheets backup and choose replacement PDFs whose
 filenames match the files in that backup. In this mode, existing song metadata
 is preserved rather than edited. Generation and download happen locally in your
@@ -122,6 +126,61 @@ and computes its size and MobileSheets hash automatically. It rejects
 unreadable or encrypted PDFs. `date` and `backupName` can optionally control
 the output filename; see [browser.d.ts](./browser.d.ts).
 
+### Metadata, pages and audio
+
+These options apply to new backups and MSF imports (not backup synchronization):
+
+```js
+{
+    name: "songbook.pdf",
+    data: pdfBytes,
+    pages: "2-3,5",
+    audioFiles: [{ name: "practice.mp3", data: audioBytes, durationMs: 120000 }],
+    metadata: {
+        title: "Song",
+        artists: ["Artist A", "Artist B"],
+        albums: ["Album"],
+        genres: ["Jazz"],
+        composers: ["Composer"],
+        sourceTypes: ["Book"],
+        customGroups: ["Band"],
+        keys: ["C"],
+        signatures: ["4/4"],
+        years: ["2022"],
+        collections: ["Favorites"],
+        sortTitle: "Song",
+        keywords: "concert",
+        custom: "Custom value",
+        custom2: "Another value",
+        difficulty: 8,
+        duration: 180,
+        rating: 4,
+        tempos: [120, 140],
+    },
+}
+```
+
+List fields are arrays of non-empty strings; duplicate entries in a list are
+rejected. The original `artist` string remains supported, but cannot be supplied
+together with `artists`. Text fields are limited to 255 characters. Unknown
+metadata fields are rejected. `difficulty` uses the CSV import's one-based
+value: 1 is the first level, and 0 also selects that default level. `duration`
+is a non-negative integer number of seconds, `rating` is an integer from 0 to 5,
+and `tempos` are positive integer BPM values.
+
+`pages` is a comma-separated sequence of one-based page numbers or ascending
+ranges, such as `1-3,5`. It defaults to all pages and is checked against the
+source PDF. To create multiple songs from one PDF, provide separate `files`
+entries with the same exact filename and bytes and their respective page ranges.
+Entries with the same filename but different bytes, or names differing only in
+case, are rejected.
+
+Audio attachments need a filename, bytes and a positive integer `durationMs` in
+milliseconds; they are embedded, not references to paths on the destination
+device. Supply a format supported by MobileSheets. An optional `lastModified`
+is a timestamp in milliseconds. Filenames shared across songs must have identical
+bytes. Setlist membership is supplied through the `setlists` option.
+
 Optional `setlists` reference the zero-based indexes of `files`, for example
 `setlists: [{ name: "Concert", fileIndexes: [1, 0, 1] }]`. Each file becomes a
 separate MobileSheets song. Indexes preserve the requested order and repeats;
@@ -152,11 +211,13 @@ replaced with PDFs having a different page count. Unmatched, ambiguous, and
 unchanged selections are reported as errors. Use a recent source backup and
 keep a separate original copy.
 
-Use a bundler such as Vite to bundle the package and its dependencies. The
-SQLite WebAssembly binary is embedded in the bundle: no SQLite server, CDN, or
-separately hosted WASM file is required. The browser must support WebAssembly.
-The package keeps PDFs and the generated backup in memory, so very large
-selections can exceed device memory.
+Use a bundler such as Vite to bundle the package and its dependencies. SQLite
+is loaded only when creating or updating a backup. With Vite, an MSF-only
+build excludes SQLite; when backups are used, SQLite is emitted as a separate
+JavaScript chunk that must be deployed with the site. Its WebAssembly binary is
+embedded in that chunk, so no SQLite server, CDN, or separate WASM file is
+required. Backup operations require WebAssembly support. The package keeps PDFs
+and generated output in memory, so very large selections can exceed device memory.
 
 ## Node.js API
 
@@ -168,7 +229,8 @@ import { createMobileSheetsBackup } from "mobilesheets-db-update";
 
 This API requires Node.js 22.13 or newer and is not available in the browser.
 It retains its original single-page default; use the browser entry to
-automatically detect PDF page counts.
+automatically detect PDF page counts. For a multi-page PDF passed to the
+synchronous Node backup API, specify `pageCount` on the file entry.
 The package root also exports the asynchronous `createMobileSheetsSyncBackup`
 API with the same arguments as the browser entry.
 
@@ -178,10 +240,10 @@ The container framing and schema are based on a MobileSheets 3.9.54 backup.
 An updated backup based on an existing library was successfully synchronized
 in the app for the supplied test library. Other versions and layouts are not
 guaranteed to work.
-The generated database contains new songs/files, optional artist links and
-setlists, but leaves annotations, audio, and other per-library data empty.
-Standalone new-library backup compatibility has not been verified inside
-MobileSheets; test with a disposable library before relying on it.
+Generated backups support the metadata and media above, but leave annotations
+and other per-library data empty. A generated backup with metadata, page ranges
+and shared audio was restored in a disposable Windows MobileSheets library;
+test with your own disposable library before relying on it.
 
 The browser schema is generated from `mobilesheets-schema.sql`. If that file
 changes, regenerate `schema.mjs` as a JavaScript string export; the test suite
