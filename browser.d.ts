@@ -16,3 +16,14 @@ export interface MobileSheetsSyncBackupOptions {
 export declare function createMobileSheetsSyncBackup(
     options: MobileSheetsSyncBackupOptions
 ): Promise<MobileSheetsBackup>;
+
+export interface MobileSheetsImportOptions {
+    files: MobileSheetsBackupOptions["files"];
+    setlists?: MobileSheetsBackupOptions["setlists"];
+    date?: Date;
+    importName?: string;
+}
+
+export declare function createMobileSheetsImport(
+    options: MobileSheetsImportOptions
+): Promise<MobileSheetsBackup>;

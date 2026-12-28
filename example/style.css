@@ -15,10 +15,10 @@ h1 em { color: #71998f; }
 h2, h3, p { margin: 0; }
 h2 { font: 400 24px "DM Serif Display", Georgia, serif; color: #213e47; }
 .section-title p, .table-heading p, .actions p { color: #81908e; font-size: 13px; margin-top: 5px; }
-label[for="library-name"] { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; }
-input { font: inherit; color: #233942; border: 1px solid #dfe6e2; border-radius: 7px; padding: 10px 12px; background: #fff; }
-input:focus-visible, button:focus-visible, .drop-zone:focus-within .browse { outline: 2px solid #5b9986; outline-offset: 2px; }
-#library-name { width: min(100%, 430px); }
+label[for="library-name"], label[for="output-mode"], label[for="source-backup"], label[for="setlist-name"] { display: block; margin: 12px 0 8px; font-size: 12px; font-weight: 700; }
+input, select { font: inherit; color: #233942; border: 1px solid #dfe6e2; border-radius: 7px; padding: 10px 12px; background: #fff; }
+input:focus-visible, select:focus-visible, button:focus-visible, .drop-zone:focus-within .browse { outline: 2px solid #5b9986; outline-offset: 2px; }
+#library-name, #setlist-name { width: min(100%, 430px); }
 .drop-zone { border: 1.5px dashed #b6d1c5; border-radius: 11px; background: #f8fbf8; padding: 28px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .drop-zone.dragging { background: #eaf5ee; border-color: #42806f; }
 .drop-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #e4f0e9; color: #548875; font-size: 22px; }

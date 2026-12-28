@@ -4,6 +4,40 @@ Create a MobileSheets-style `.msb` backup in a browser or Node.js. The browser
 version takes PDF bytes and metadata supplied by your website; it does not
 access Firebase, Dropbox, or any backend itself.
 
+## Experimental song and setlist imports
+
+The browser and Node.js entries also provide `createMobileSheetsImport` to
+create a MobileSheets `.msf` package instead of a library backup:
+
+```js
+import { createMobileSheetsImport } from "mobilesheets-db-update/browser";
+
+const result = await createMobileSheetsImport({
+    importName: "concert",
+    files: [
+        { name: "first.pdf", data: firstPdfBytes, metadata: { title: "First", artist: "Artist", keywords: "concert" } },
+        { name: "second.pdf", data: secondPdfBytes, metadata: { title: "Second" } },
+    ],
+    setlists: [{ name: "Concert", fileIndexes: [1, 0] }],
+});
+```
+
+Download `result.data` using the same approach shown below. In MobileSheets,
+use **Import > Local File** rather than restoring a backup. Omit `setlists`
+to package songs without a setlist. If setlists are supplied, every file must
+belong to at least one; empty setlists and duplicate setlist names are rejected.
+Setlist indexes preserve order. Titles, artist and keywords are supported.
+PDF page counts are detected automatically. NUL and supplementary Unicode
+characters are currently rejected in package text.
+
+**Experimental:** A two-song, two-setlist package was imported into a Windows
+MobileSheets test library; the song titles, artists and setlist membership and
+order were checked. A song shared between setlists prompted a conflict, where
+choosing the existing song without changes retained it in both lists. Other
+conflict behavior and app versions are not guaranteed. Test in a disposable
+library and retain a separate original backup. The example page offers an
+import mode with one optional setlist containing all selected files.
+
 ## Run the frontend example
 
 ```powershell

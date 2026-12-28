@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { PDFDocument } from "pdf-lib";
-import { createMobileSheetsBackup, createMobileSheetsSyncBackup } from "../browser.mjs";
+import { createMobileSheetsBackup, createMobileSheetsImport, createMobileSheetsSyncBackup } from "../browser.mjs";
 import { calculateMobileSheetsFileHash } from "../createBackup.mjs";
 import schema from "../schema.mjs";
 
@@ -134,6 +134,75 @@ test("browser backup includes ordered setlists and rejects invalid file referenc
 
 test("browser schema matches the Node schema", () => {
     assert.equal(schema, readFileSync(new URL("../mobilesheets-schema.sql", import.meta.url), "utf8"));
+});
+
+test("MSF import contains ordered setlists, metadata, PDF pages and shared files", async () => {
+    const first = await makePdf(1);
+    const second = await makePdf(2);
+    const result = await createMobileSheetsImport({
+        date: new Date("2026-12-28T12:00:00Z"),
+        files: [
+            { name: "first.pdf", data: first, metadata: { title: "First", artist: "Artist", keywords: "concert" } },
+            { name: "second.pdf", data: second, metadata: { title: "Second" } },
+        ],
+        setlists: [
+            { name: "Concert", fileIndexes: [1, 0] },
+            { name: "Encore", fileIndexes: [0] },
+        ],
+    });
+    const bytes = Buffer.from(result.data);
+    const marker = (id) => Buffer.from([255, 255, id >> 8, id & 255]);
+    const positions = (value) => {
+        const found = [];
+        for (let position = bytes.indexOf(value); position !== -1; position = bytes.indexOf(value, position + value.length)) {
+            found.push(position);
+        }
+        return found;
+    };
+    const textAt = (offset) => {
+        const length = bytes.readUInt16BE(offset);
+        return bytes.toString("utf8", offset + 2, offset + 2 + length);
+    };
+    assert.equal(result.fileName, "mobilesheets_import_2026-12-28.msf");
+    const setlists = positions(marker(0x0101));
+    const songs = positions(marker(0x0120));
+    assert.deepEqual(setlists.map((offset) => textAt(offset + 4)), ["Concert", "Encore"]);
+    assert.deepEqual(songs.map((offset) => textAt(offset + 4)), ["Second", "First", "First"]);
+    const firstHeader = bytes.subarray(songs[1], bytes.indexOf(marker(0x0121), songs[1]));
+    assert.ok(firstHeader.includes(Buffer.from("Artist")));
+    assert.ok(firstHeader.includes(Buffer.from("concert")));
+    assert.equal(positions(Buffer.from(first)).length, 1);
+    assert.equal(positions(Buffer.from(second)).length, 1);
+    assert.equal(positions(marker(0x0121)).length, 4);
+});
+
+test("MSF import rejects unlisted songs, empty setlists and unsupported text", async () => {
+    const pdf = await makePdf(1);
+    const files = [{ name: "first.pdf", data: pdf }, { name: "second.pdf", data: pdf }];
+    await assert.rejects(createMobileSheetsImport({
+        files, setlists: [{ name: "Concert", fileIndexes: [0] }],
+    }), /Every file/);
+    await assert.rejects(createMobileSheetsImport({
+        files, setlists: [{ name: "Concert", fileIndexes: [0, 1] }, { name: "Empty", fileIndexes: [] }],
+    }), /Empty setlists/);
+    await assert.rejects(createMobileSheetsImport({
+        files, setlists: [{ name: "Concert", fileIndexes: [0] }, { name: "concert", fileIndexes: [1] }],
+    }), /Duplicate setlist name/);
+    await assert.rejects(createMobileSheetsImport({
+        files: [{ ...files[0], metadata: { title: "Score 🎵" } }],
+    }), /supplementary characters/);
+});
+
+test("MSF import can contain songs without a setlist", async () => {
+    const pdf = await makePdf(1);
+    const result = await createMobileSheetsImport({
+        files: [{ name: "score.pdf", data: pdf, metadata: { title: "Score" } }],
+    });
+    const bytes = Buffer.from(result.data);
+    assert.equal(bytes.readUInt32BE(24), 1);
+    assert.equal(bytes.readUInt32BE(28), 1);
+    assert.ok(bytes.includes(Buffer.from(pdf)));
+    assert.equal(bytes.indexOf(Buffer.from([0xff, 0xff, 0x01, 0x01])), -1);
 });
 
 test("sync backup replaces matching PDFs and preserves other songs and metadata", async () => {

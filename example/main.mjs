@@ -1,4 +1,4 @@
-import { createMobileSheetsBackup, createMobileSheetsSyncBackup } from "mobilesheets-db-update/browser";
+import { createMobileSheetsBackup, createMobileSheetsImport, createMobileSheetsSyncBackup } from "mobilesheets-db-update/browser";
 import "./style.css";
 
 const fileInput = document.querySelector("#file-input");
@@ -9,22 +9,35 @@ const empty = document.querySelector("#empty-state");
 const createButton = document.querySelector("#create");
 const libraryName = document.querySelector("#library-name");
 const sourceBackup = document.querySelector("#source-backup");
+const outputMode = document.querySelector("#output-mode");
+const backupOptions = document.querySelector("#backup-options");
+const importOptions = document.querySelector("#import-options");
+const setlistName = document.querySelector("#setlist-name");
+const outputDescription = document.querySelector("#output-description");
 const metadataHint = document.querySelector("#metadata-hint");
 const status = document.querySelector("#status");
 const files = [];
 let generating = false;
 
 function render() {
+    const isImport = outputMode.value === "import";
+    const updatingBackup = !isImport && sourceBackup.files.length > 0;
     rows.replaceChildren();
     count.textContent = `${files.length} ${files.length === 1 ? "file" : "files"}`;
     empty.hidden = files.length > 0;
     createButton.disabled = generating || files.length === 0;
     fileInput.disabled = generating;
     libraryName.disabled = generating;
-    sourceBackup.disabled = generating;
-    metadataHint.textContent = sourceBackup.files.length
+    sourceBackup.disabled = generating || isImport;
+    outputMode.disabled = generating;
+    setlistName.disabled = generating || !isImport;
+    backupOptions.hidden = isImport;
+    importOptions.hidden = !isImport;
+    outputDescription.textContent = isImport ? "Creates an experimental .msf import package." : "Creates an .msb file on your device.";
+    createButton.textContent = isImport ? "Create import" : "Create backup";
+    metadataHint.textContent = updatingBackup
         ? "PDF filenames must match the backup. Existing metadata is preserved."
-        : "Edit metadata before creating your backup.";
+        : "Edit metadata before creating your file.";
 
     for (const entry of files) {
         const row = document.createElement("tr");
@@ -38,7 +51,7 @@ function render() {
             const input = document.createElement("input");
             input.value = entry[field];
             input.maxLength = 255;
-            input.disabled = generating || sourceBackup.files.length > 0;
+            input.disabled = generating || updatingBackup;
             input.setAttribute("aria-label", `${label} for ${entry.file.name}`);
             input.addEventListener("input", () => { entry[field] = input.value; });
             cell.append(input);
@@ -84,6 +97,7 @@ fileInput.addEventListener("change", () => {
     fileInput.value = "";
 });
 sourceBackup.addEventListener("change", render);
+outputMode.addEventListener("change", render);
 
 for (const eventName of ["dragenter", "dragover"]) {
     dropZone.addEventListener(eventName, (event) => {
@@ -103,7 +117,7 @@ dropZone.addEventListener("drop", (event) => {
 createButton.addEventListener("click", async () => {
     generating = true;
     render();
-    status.textContent = "Creating backup…";
+    status.textContent = "Creating file…";
     try {
         const selectedFiles = await Promise.all(files.map(async (entry) => ({
             name: entry.file.name,
@@ -111,7 +125,15 @@ createButton.addEventListener("click", async () => {
             lastModified: entry.file.lastModified,
             metadata: { title: entry.title, artist: entry.artist, keywords: entry.keywords },
         })));
-        const backup = sourceBackup.files.length
+        const backup = outputMode.value === "import"
+            ? await createMobileSheetsImport({
+                importName: libraryName.value,
+                files: selectedFiles,
+                setlists: setlistName.value.trim()
+                    ? [{ name: setlistName.value.trim(), fileIndexes: selectedFiles.map((_, index) => index) }]
+                    : [],
+            })
+            : sourceBackup.files.length
             ? await createMobileSheetsSyncBackup({
                 sourceBackup: new Uint8Array(await sourceBackup.files[0].arrayBuffer()),
                 backupName: libraryName.value,
@@ -128,7 +150,7 @@ createButton.addEventListener("click", async () => {
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
         status.textContent = `Created ${backup.fileName}.`;
     } catch (error) {
-        status.textContent = `Could not create backup: ${error instanceof Error ? error.message : String(error)}`;
+        status.textContent = `Could not create file: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
         generating = false;
         render();

@@ -26,6 +26,7 @@
     "browser.d.ts",
     "schema.mjs",
     "syncBackup.mjs",
+    "createImport.mjs",
     "nodeBackup.mjs",
     "createBackup.mjs",
     "index.mjs",

@@ -27,5 +27,5 @@ export declare function createMobileSheetsBackup(
     options: MobileSheetsBackupOptions
 ): MobileSheetsBackup;
 
-export { createMobileSheetsSyncBackup } from "./browser.js";
-export type { MobileSheetsSyncBackupOptions } from "./browser.js";
+export { createMobileSheetsImport, createMobileSheetsSyncBackup } from "./browser.js";
+export type { MobileSheetsImportOptions, MobileSheetsSyncBackupOptions } from "./browser.js";

@@ -144,7 +144,7 @@ export function makeBackupFileName(backupName, date) {
     return `${toSlug(backupNameStem)}_${datePart}.msb`;
 }
 
-function prepareFiles(files, timestamp) {
+export function prepareFiles(files, timestamp) {
     const seenNames = new Set();
     return files.map((file, index) => {
         if (!file || typeof file !== "object") {
@@ -216,7 +216,7 @@ function prepareFiles(files, timestamp) {
     });
 }
 
-function prepareSetlists(setlists, fileCount) {
+export function prepareSetlists(setlists, fileCount) {
     if (!Array.isArray(setlists)) throw new TypeError("setlists must be an array");
     return setlists.map((setlist, index) => {
         if (!setlist || typeof setlist !== "object" || Array.isArray(setlist)) {
