@@ -4,6 +4,8 @@ import { updateMobileSheetsBackup } from "./syncBackup.mjs";
 import { createImport, createImports } from "./createImport.mjs";
 import schema from "./schema.mjs";
 
+export { compareMobileSheetsDocuments } from "./compareDocuments.mjs";
+
 let sqlitePromise;
 
 async function preparePdfs(files) {

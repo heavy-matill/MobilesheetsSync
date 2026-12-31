@@ -1,5 +1,6 @@
-import { createMobileSheetsBackup, createMobileSheetsImports, createMobileSheetsSyncBackup } from "mobilesheets-db-update/browser";
+import { compareMobileSheetsDocuments, createMobileSheetsBackup, createMobileSheetsImports, createMobileSheetsSyncBackup } from "mobilesheets-sync/browser";
 import "./style.css";
+import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
 const fileInput = document.querySelector("#file-input");
 const dropZone = document.querySelector("#drop-zone");
@@ -295,4 +296,112 @@ createButton.addEventListener("click", async () => {
     }
 });
 
+const referencePdf = document.querySelector("#reference-pdf");
+const comparisonFile = document.querySelector("#comparison-file");
+const ignoreCrop = document.querySelector("#ignore-crop");
+const tolerateRendering = document.querySelector("#tolerate-rendering");
+const compareButton = document.querySelector("#compare");
+const comparisonStatus = document.querySelector("#comparison-status");
+const comparisonResults = document.querySelector("#comparison-results");
+let comparing = false;
+let reportUrl;
+
+function updateComparison() {
+    compareButton.disabled = comparing || !referencePdf.files.length || !comparisonFile.files.length;
+    referencePdf.disabled = comparing;
+    comparisonFile.disabled = comparing;
+    ignoreCrop.disabled = comparing;
+    tolerateRendering.disabled = comparing;
+}
+
+function clearComparison() {
+    comparisonResults.replaceChildren();
+    comparisonStatus.textContent = "";
+    if (reportUrl) URL.revokeObjectURL(reportUrl);
+    reportUrl = undefined;
+    updateComparison();
+}
+
+referencePdf.addEventListener("change", clearComparison);
+comparisonFile.addEventListener("change", clearComparison);
+ignoreCrop.addEventListener("change", clearComparison);
+tolerateRendering.addEventListener("change", clearComparison);
+compareButton.addEventListener("click", async () => {
+    clearComparison();
+    comparing = true;
+    updateComparison();
+    comparisonStatus.textContent = "Comparing pages locally...";
+    try {
+        const { GlobalWorkerOptions } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+        GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+        const result = await compareMobileSheetsDocuments({
+            reference: new Uint8Array(await referencePdf.files[0].arrayBuffer()),
+            uploaded: new Uint8Array(await comparisonFile.files[0].arrayBuffer()),
+            includePreviews: true,
+            ignoreCrop: ignoreCrop.checked,
+            renderingTolerance: tolerateRendering.checked ? 2 : 0,
+        });
+        comparisonStatus.textContent = result.changed
+            ? `Differences detected on ${result.pages.filter((page) => page.status !== "unchanged").length} of ${result.pages.length} pages.`
+            : "No differences detected at this resolution and pixel tolerance.";
+        for (const warning of result.warnings) {
+            const paragraph = document.createElement("p");
+            paragraph.className = "comparison-note";
+            paragraph.textContent = warning;
+            comparisonResults.append(paragraph);
+        }
+        for (const page of result.pages) {
+            const section = document.createElement("section");
+            const heading = document.createElement("h3");
+            heading.textContent = `Page ${page.page}: ${page.status}`;
+            const details = document.createElement("p");
+            details.textContent = [
+                `PDF annotations: ${page.annotations.added.length} added, ${page.annotations.removed.length} removed (modified annotations appear in both).`,
+                page.native ? `Native MSF ink: ${page.native.annotations.length}. Crop bounds: ${JSON.stringify(page.native.crop)}.` : "",
+                `Page geometry: ${page.geometryChanged ? "changed" : "unchanged"}.`,
+                page.crop ? `Crop ${page.crop.source === "visual" ? "estimated" : "detected"}: ${Object.entries(page.crop.margins).map(([edge, value]) => `${edge} ${value.toFixed(1)} pt`).join(", ")}. ${page.crop.ignored ? "Ignored; retained area aligned." : "Included in comparison; outlined in blue."}` : "",
+                page.crop?.ignored ? `Before alignment: ${(page.rawVisualDifference.changedFraction * 100).toFixed(2)}% different.` : "",
+                `Base content pixels: ${(page.contentDifference.changedFraction * 100).toFixed(2)}% different.`,
+                `Overall visual pixels: ${(page.visualDifference.changedFraction * 100).toFixed(2)}% different.`,
+            ].filter(Boolean).join(" ");
+            const geometry = document.createElement("p");
+            const describe = (value) => value
+                ? `${value.cropBox.width} x ${value.cropBox.height} pt; rotation ${value.rotation} degrees`
+                : "missing";
+            geometry.textContent = `Reference: ${describe(page.referenceGeometry)}. Uploaded PDF: ${describe(page.uploadedGeometry)}.`;
+            section.append(heading, details, geometry);
+            const previews = document.createElement("div");
+            previews.className = "comparison-previews";
+            for (const [key, label] of [["reference", page.crop?.ignored ? "Reference (retained area)" : "Reference"],
+                ["uploaded", "Uploaded"], ["difference", "Differences in red"], ["differencesOnly", "Differences only"]]) {
+                if (!page.previews[key]) continue;
+                const figure = document.createElement("figure");
+                const caption = document.createElement("figcaption");
+                caption.textContent = label;
+                const image = document.createElement("img");
+                image.src = page.previews[key];
+                image.alt = `${label}, page ${page.page}`;
+                figure.append(caption, image);
+                previews.append(figure);
+            }
+            section.append(previews);
+            comparisonResults.append(section);
+        }
+        const report = { ...result, pages: result.pages.map(({ previews, ...page }) => page) };
+        reportUrl = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+        const download = document.createElement("a");
+        download.href = reportUrl;
+        download.download = "score-comparison.json";
+        download.textContent = "Download comparison report (JSON)";
+        comparisonResults.append(download);
+    } catch (error) {
+        comparisonResults.replaceChildren();
+        comparisonStatus.textContent = `Could not compare files: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+        comparing = false;
+        updateComparison();
+    }
+});
+
 render();
+updateComparison();

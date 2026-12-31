@@ -1,7 +1,7 @@
 {
-  "name": "mobilesheets-db-update",
-  "version": "1.0.0",
-  "description": "Browser and Node.js tools for creating MobileSheets backups",
+  "name": "mobilesheets-sync",
+  "version": "1.1.0",
+  "description": "Create and sync MobileSheets backups, generate song and setlist imports, and compare PDF/MSF scores for annotations, cropping, and content changes in browsers and Node.js.",
   "license": "ISC",
   "author": "",
   "repository": {
@@ -27,6 +27,9 @@
     "schema.mjs",
     "syncBackup.mjs",
     "createImport.mjs",
+    "compareDocuments.mjs",
+    "readMsf.mjs",
+    "comparison.d.ts",
     "nodeBackup.mjs",
     "createBackup.mjs",
     "index.mjs",
@@ -45,6 +48,7 @@
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "sql.js": "^1.17.0"
   },
   "devDependencies": {

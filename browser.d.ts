@@ -1,5 +1,11 @@
 import type { MobileSheetsBackup, MobileSheetsBackupOptions } from "./index.js";
 
+export { compareMobileSheetsDocuments } from "./comparison.js";
+export type {
+    DocumentComparison, DocumentComparisonOptions, DocumentComparisonPage,
+    NativeMsfInk, PdfAnnotation, PdfGeometry, PixelDifference,
+} from "./comparison.js";
+
 export type {
     MobileSheetsAudioFile, MobileSheetsBackup, MobileSheetsBackupFile,
     MobileSheetsBackupOptions, MobileSheetsMetadata,

@@ -1,6 +1,8 @@
-# MobileSheets backup tools
+# MobileSheets sync
 
-Create a MobileSheets-style `.msb` backup in a browser or Node.js. The browser
+Create and synchronize MobileSheets-style `.msb` backups, generate `.msf` song
+and setlist imports, and compare exported PDF/MSF scores for annotations,
+cropping and content changes in a browser or Node.js. The browser
 version takes PDF bytes and metadata supplied by your website; it does not
 access Firebase, Dropbox, or any backend itself.
 
@@ -10,7 +12,7 @@ The browser and Node.js entries also provide `createMobileSheetsImport` to
 create a MobileSheets `.msf` package instead of a library backup:
 
 ```js
-import { createMobileSheetsImport } from "mobilesheets-db-update/browser";
+import { createMobileSheetsImport } from "mobilesheets-sync/browser";
 
 const result = await createMobileSheetsImport({
     importName: "concert",
@@ -33,7 +35,7 @@ NUL and supplementary Unicode characters are currently rejected in package text.
 For songs that are only partly included in setlists, use the plural API:
 
 ```js
-import { createMobileSheetsImports } from "mobilesheets-db-update/browser";
+import { createMobileSheetsImports } from "mobilesheets-sync/browser";
 
 const packages = await createMobileSheetsImports({
     importName: "concert",
@@ -80,6 +82,101 @@ is preserved rather than edited. Generation and download happen locally in your
 browser. `npm run build:example` produces a static site in `example/dist`.
 Vite's development server only serves the files; it does not process PDFs.
 
+## Compare an exported score with its original
+
+The example's **Compare an exported score** panel accepts an original PDF and
+an exported PDF or single-song MSF. It shows per-page annotation additions and
+removals, media/crop box and rotation changes, base-content pixel differences,
+and side-by-side previews with differences highlighted in red. Modified PDF
+annotations appear as a removal plus an addition. A downloadable JSON report
+includes geometry, annotation data, changed-pixel counts and regions.
+Comparison is local; files are not sent to a server.
+
+The fourth preview, **Differences only**, shows exactly the detected change mask
+in red on a blank white page, without unchanged score content. It preserves the
+comparison page dimensions and change positions (the retained area when cropping
+is ignored). The API supplies this PNG as `page.previews.differencesOnly` when
+`includePreviews` is enabled.
+
+The panel also identifies the retained crop rectangle and reports left, top,
+right and bottom crop margins in PDF points, relative to the displayed reference
+page's top-left corner. It uses explicit PDF crop boxes or native MSF bounds
+when available; flattened, smaller PDF pages are matched to the reference's
+dark score content to estimate the crop. Inferred crops are heuristic and require
+sufficient matching content; blank, ambiguous or unrelated pages are not aligned.
+The reference preview outlines a detected crop in blue.
+For visually inferred crops, `crop.confidence` is a dark-ink overlap score,
+not a probability. Crop detection does not establish that the score is unchanged.
+
+Enable **Ignore detected cropping** to compare only the aligned, retained area.
+The geometry change remains in the report but no longer makes the page changed
+by itself. Annotations and content changes within that area are still detected.
+The report includes both aligned and original visual difference measurements.
+If crop detection fails, the original comparison is retained with a warning.
+This does not normalize arbitrary scaling or rotation.
+
+**Tolerate rasterization differences** is enabled by default. It compares
+nearby pixels in both directions and recognizes equivalent neutral-ink strokes
+and antialiasing coverage, instead of marking unchanged staff lines and glyphs
+red merely because a flattened export renders their edges differently.
+Colored marks and unmatched added/removed ink remain differences.
+Disable it for strict, same-position pixel comparison. Tolerant comparison can
+miss fine movements or changes in neutral stroke intensity; it is not proof of
+identical content.
+
+The same asynchronous API is exported from the browser and Node.js entries:
+
+```js
+import { compareMobileSheetsDocuments } from "mobilesheets-sync/browser";
+
+const comparison = await compareMobileSheetsDocuments({
+    reference: originalPdfBytes,
+    uploaded: exportedPdfOrMsfBytes,
+    includePreviews: true, // optional PNG data URLs; omitted by default
+    maxDimension: 1200,    // longest rendered page dimension, 256–2048 pixels
+    pixelTolerance: 32,   // per-channel difference threshold, 0–254
+    ignoreCrop: true,     // optional; default false keeps crop differences
+    renderingTolerance: 2, // nearby rendered pixels, 0–3; 0 disables rendering tolerance
+});
+
+console.log(comparison.changed, comparison.pages);
+```
+
+For a Vite website, configure PDF.js's worker before calling the API:
+
+```js
+import { GlobalWorkerOptions } from "pdfjs-dist/legacy/build/pdf.mjs";
+import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+
+GlobalWorkerOptions.workerSrc = workerUrl;
+```
+
+Other bundlers must serve the matching PDF.js worker locally and set
+`GlobalWorkerOptions.workerSrc` to its URL. Node.js uses PDF.js's optional
+native canvas dependency; retain optional dependencies when installing for
+Node rendering.
+
+**Interpretation and limits:** PDF annotations are compared separately from
+the rendered base content. Flattened annotations and hard-coded edits are
+detected visually, but cannot reliably be distinguished from one another.
+Rasterization, system fonts and antialiasing can also produce pixel differences.
+Pages are paired by index and aligned at the top-left without stretching,
+unless crop ignoring is enabled and a crop is located. Inserted/deleted pages
+are reported, but page
+reordering is not inferred. Differences below the selected resolution or
+tolerance may be missed; “no differences” is not proof of byte identity.
+Encrypted or unreadable PDFs fail explicitly.
+
+Native MSF support is experimental and deliberately restricted to version-29,
+single-song, single-PDF packages with all pages in their original order.
+The supplied Street3 export was checked: its embedded PDF is unchanged, while
+native ink and crop bounds are present. Version-2 freehand ink using the tested
+pen/stroke layout is decoded; visible strokes and native cropping are included
+in an approximate preview. Native ink uses polylines, not MobileSheets's exact
+smoothing. Other annotation types, pen modes, coordinate systems, setlist
+packages, audio records, and unsupported layouts are rejected rather than
+silently ignored. An empty MSF reports that no songs/PDFs were exported.
+
 ## Use in a website
 
 Install the package into your website. For the local checkout:
@@ -92,7 +189,7 @@ Import the explicit browser entry from client-side code. For example, after
 the website has obtained PDF bytes and metadata from its own Firebase calls:
 
 ```js
-import { createMobileSheetsBackup } from "mobilesheets-db-update/browser";
+import { createMobileSheetsBackup } from "mobilesheets-sync/browser";
 
 async function downloadBackup(pdfBytes, metadata) {
     const backup = await createMobileSheetsBackup({
@@ -192,7 +289,7 @@ Use the existing backup as a template when synchronizing changed PDFs into
 the same MobileSheets library:
 
 ```js
-import { createMobileSheetsSyncBackup } from "mobilesheets-db-update/browser";
+import { createMobileSheetsSyncBackup } from "mobilesheets-sync/browser";
 
 const backup = await createMobileSheetsSyncBackup({
     sourceBackup: new Uint8Array(existingBackupBytes),
@@ -224,7 +321,7 @@ and generated output in memory, so very large selections can exceed device memor
 The synchronous Node backup API is available from the package root:
 
 ```js
-import { createMobileSheetsBackup } from "mobilesheets-db-update";
+import { createMobileSheetsBackup } from "mobilesheets-sync";
 ```
 
 This API requires Node.js 22.13 or newer and is not available in the browser.

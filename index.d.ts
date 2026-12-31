@@ -58,3 +58,8 @@ export declare function createMobileSheetsBackup(
 
 export { createMobileSheetsImport, createMobileSheetsImports, createMobileSheetsSyncBackup } from "./browser.js";
 export type { MobileSheetsImportOptions, MobileSheetsSyncBackupOptions } from "./browser.js";
+export { compareMobileSheetsDocuments } from "./comparison.js";
+export type {
+    DocumentComparison, DocumentComparisonOptions, DocumentComparisonPage,
+    NativeMsfInk, PdfAnnotation, PdfGeometry, PixelDifference,
+} from "./comparison.js";
